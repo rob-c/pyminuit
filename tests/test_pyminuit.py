@@ -18,12 +18,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-import pyminuit2
 import pytest
-from pyminuit2.migrad import migrad as port_migrad
-from pyminuit2.migrad import squeezed
 
 import pyminuit
+from pyminuit import minuit2 as pyminuit2
+from pyminuit.minuit2.migrad import migrad as port_migrad
+from pyminuit.minuit2.migrad import squeezed
 
 #: Five points on ``y = 1.02 + 2.01 x``, so the least-squares answer is those two numbers.
 XS = (0.0, 1.0, 2.0, 3.0, 4.0)

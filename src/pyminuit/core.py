@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-import pyminuit2
+from . import minuit2 as pyminuit2
 
 __all__ = [
     "FCN",

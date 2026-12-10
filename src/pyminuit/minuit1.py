@@ -369,7 +369,7 @@ class TMinuit:
 
     def _engine(self) -> Any:
         """The parameters as the Minuit2 engine takes them, in the values it minimises in."""
-        import pyminuit2
+        from . import minuit2 as pyminuit2
 
         made = pyminuit2.MnUserParameters()
         for each in self._parameters:
@@ -427,7 +427,7 @@ class TMinuit:
         a parabola and stops short on a Rosenbrock valley; the engine is the one this project
         can stand behind, so it is the one that runs.
         """
-        import pyminuit2
+        from . import minuit2 as pyminuit2
 
         made = pyminuit2.MnMigrad(self._value, self._engine(), pyminuit2.MnStrategy(self._strategy),
                                  self._tolerance)  # fmt: skip
@@ -435,7 +435,7 @@ class TMinuit:
 
     def _simplex(self) -> None:
         """SIMPLEX: Nelder and Mead's minimisation, run by the same engine."""
-        import pyminuit2
+        from . import minuit2 as pyminuit2
 
         made = pyminuit2.MnSimplex(self._value, self._engine(),
                                     pyminuit2.MnStrategy(self._strategy))
@@ -443,7 +443,7 @@ class TMinuit:
 
     def _hessian(self, point: list[float]) -> list[list[float]]:
         """HESSE: the covariance from the Hessian, which the engine builds."""
-        import pyminuit2
+        from . import minuit2 as pyminuit2
 
         held = pyminuit2.MnUserParameterState(self._engine())
         state = pyminuit2.MnHesse(self._value, held, self._tolerance)()
@@ -462,7 +462,7 @@ class TMinuit:
 
     def _minos(self) -> None:
         """MINOS: each free parameter's profile interval, at the function's own ``up``."""
-        import pyminuit2
+        from . import minuit2 as pyminuit2
 
         if not self._minimum.nparx:
             self._migrad()
@@ -477,7 +477,7 @@ class TMinuit:
 
     def _scan(self, steps: int, low: float, high: float) -> None:
         """``SCAN``: the first free parameter stepped and the lowest point kept."""
-        import pyminuit2
+        from . import minuit2 as pyminuit2
 
         moving = self._variables()
         if not moving:
@@ -556,7 +556,7 @@ class TMinuit:
 
     def mncont(self, first: Any, second: Any, points: Any = 20) -> list[Any]:
         """``mncont(ix, iy, npoints)``: the contour round the minimum, in two parameters."""
-        import pyminuit2
+        from . import minuit2 as pyminuit2
 
         state = pyminuit2.MnUserParameterState(self._engine())
         names = [each.name for each in self._parameters]

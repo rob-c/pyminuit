@@ -1,0 +1,13 @@
+{
+  "what": "upstream Minuit2 compiled standalone (no ROOT), strategy 2, its own default EDM goal",
+  "recorded_with": "src/pyminuit2/oracle/build.sh; ./minuit2-oracle PROBLEM",
+  "line": {"valid": true, "fval": 0.10700000000000019, "edm": 8.99e-17,
+           "params": [1.0399999932347264, 1.9900000029272293],
+           "errors": [0.77459666916618519, 0.31622776597918356],
+           "covariance": [0.59999999988334851, 0.099999999976185291]},
+  "rosenbrock": {"valid": true, "fval": 9.0364786721211964e-06, "edm": 9.02e-06,
+                 "params": [1.0005393371060434, 1.0007832355891422],
+                 "errors": [0.97624876096248503, 1.9561324515605059],
+                 "covariance": [0.95306164328078724, 3.826454168048115]},
+  "note": "expo and gauss stop at Minuit2's own EDM goal (1.65e-05 and 1.57e-06), which is why the ROOT-side fixtures are recorded through ROOT's MinimizerOptions(1e-12) instead"
+}
