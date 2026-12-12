@@ -28,9 +28,9 @@ HEADS = {
 ACROSS, CORRELATIONS = 11, 16
 
 
-def _headline(m: State) -> None:
+def _headline(m: State, at: float) -> None:
     """The function's value, where it came from and how near the minimum it is."""
-    value = " unknown       " if m.amin == UNDEFINED else f"{m.amin:g}"
+    value = " unknown       " if at == UNDEFINED else f"{at:g}"
     edm = " unknown  " if m.edm == BIG_EDM else f"{m.edm:g}"
     m.say(f" FCN={value} FROM {m.where:>8s}  STATUS={m.status:>10s} "
           f"{m.calls - m.calls_before:6d} CALLS   {m.calls:9d} TOTAL")  # fmt: skip
@@ -92,18 +92,19 @@ def _heads(m: State, kind: int) -> None:
     m.say("  NO.   NAME      VALUE      {:<14s}{:<14s}{:<14s}".format(*lower))
 
 
-def results(m: State, kind: int) -> None:
+def results(m: State, kind: int, value: float | None = None) -> None:
     """``MNPRIN``: the minimum, and a line for each parameter.
 
     ``kind`` says what stands after the errors: 0 no table at all, 1 the limits, 2 the internal
     values, 3 the derivatives, 4 the MINOS errors, and 5 whichever the error matrix is fit for.
+    ``value`` is what to give as the function's, which is the minimum's if it is not said.
     """
     if not m.u:
         m.say(" THERE ARE CURRENTLY NO PARAMETERS DEFINED")
         return
     if kind == 5:
         kind = min(m.covariance + 1, 3)
-    _headline(m)
+    _headline(m, m.amin if value is None else value)
     if kind == 0:
         return
     _heads(m, kind)

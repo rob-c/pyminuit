@@ -127,7 +127,7 @@ class Program(State):
         if not words and not numbers:
             self.say(" BLANK COMMAND IGNORED.")
             return 1
-        return self.execute(" ".join(words), numbers)
+        return self.execute("".join(f"{word} " for word in words), numbers)
 
 
 def _named(word: str) -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pyminuit.program import Driver, Program
+from pyminuit.program.printing import results
 
 
 def bowl(values):
@@ -197,3 +198,10 @@ def test_a_scan_is_over_what_is_asked_or_two_errors_either_way():
     assert ys[0] == pytest.approx(bowl([-1, fit.values[1]]))
     xs, _ = fit.scan(0, 3)
     assert xs[0] == pytest.approx(fit.values[0] - 2 * fit.errors[0])
+
+
+def test_a_table_gives_the_value_it_is_told_to(capsys):
+    fit = driver()
+    fit.minimise()
+    results(fit.program, 3, 12.5)
+    assert capsys.readouterr().out.startswith(" FCN=12.5 FROM MIGRAD")
