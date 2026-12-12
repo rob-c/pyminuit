@@ -125,6 +125,9 @@ class Found:
     #: ``HasValidCovariance()`` and ``HasAccurateCovar()``, which ``CovMatrixStatus`` reads.
     has_valid_covariance: bool = True
     has_accurate_covar: bool | None = None
+    #: ``Error().Dcovar()``: not zero while the covariance is MIGRAD's running estimate, which
+    #: is when ``Minuit2Minimizer`` runs HESSE for a fit that asks for valid errors.
+    dcovar: float = 0.0
     #: ``Error().InvertFailed()``: the Hessian was measured but would not invert, which is
     #: the one failure ``Minuit2Minimizer::Hesse`` scores 2 rather than 3.
     invert_failed: bool = False
@@ -201,6 +204,7 @@ def _flagged(made: Found, minimum: Any) -> None:
     made.has_covariance = minimum.HasCovariance()
     made.has_valid_covariance = minimum.HasValidCovariance()
     made.has_accurate_covar = minimum.HasAccurateCovar()
+    made.dcovar = minimum.Error().Dcovar()
     made.invert_failed = minimum.Error().InvertFailed()
 
 

@@ -374,6 +374,10 @@ class MinimumError:
         """``IsAccurate()``: positive definite, and the metric moved less than a tenth."""
         return self.IsPosDef() and float(self._state.dcovar) < 0.1
 
+    def Dcovar(self) -> float:
+        """``Dcovar()``: how far the metric last moved, and nothing once HESSE has measured it."""
+        return 0.0 if self._state is None else float(self._state.dcovar)
+
     def HesseFailed(self) -> bool:
         """``HesseFailed()``: a second derivative could not be measured."""
         return self._state is not None and bool(self._state.hesse_failed)
