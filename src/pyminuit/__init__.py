@@ -107,7 +107,9 @@ class Minuit:
         # with the value read back live, keeps a later ``SetErrorDef`` honoured too; a raw
         # callable would leave every engine's default ``up = 1`` in its place, which is a
         # root-two in every error and a twice-too-far MINOS crossing.
-        self._fcn = core.FCN(fcn, up_source=lambda: self._errordef)
+        # A gradient the caller gives, ``grad``, spares MIGRAD differencing for its own, so a
+        # fit with one spends fewer calls and ends somewhere else in the last digits.
+        self._fcn = core.FCN(fcn, given.get("grad"), up_source=lambda: self._errordef)
         self._raw_fcn = fcn
         self._tol = float(given.get("tol", 0.1))
         self._strategy = int(given.get("strategy", 1))
