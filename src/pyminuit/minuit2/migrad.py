@@ -817,7 +817,9 @@ def _refined_cycle(fcn: _Counted, x: list[float], i: int, dfmin: float, grd: lis
 
     The cycle count is the strategy's own ``HessianGradientNCycles`` - two at strategy 1 -
     and not a constant: it is what keeps a HESSE at the default strategy to ROOT's call
-    count, a third cycle apiece being two evaluations per parameter the C++ never makes.
+    count, a third cycle apiece being two evaluations per parameter the C++ never makes. The
+    first two cycles are always kept, however far the second moved: only from the third on is
+    a derivative that moves more than the last one did given up.
     """
     xtf = x[i]
     dmin = 4.0 * EPS2 * (xtf + EPS2)
@@ -826,14 +828,14 @@ def _refined_cycle(fcn: _Counted, x: list[float], i: int, dfmin: float, grd: lis
     d = min(d, math.sqrt(dfmin / (abs(g2[i]) + epspri)))
     d = max(d, dmin)
     chgold, dgmin, grdold, grdnew = 10000.0, 0.0, 0.0, 0.0
-    for _ in range(cycles):
+    for cycle in range(cycles):
         fs1, fs2 = _pair(fcn, x, i, xtf, d)
         grdold, grdnew = grd[i], (fs1 - fs2) / (2.0 * d)
         dgmin = EPS * (abs(fs1) + abs(fs2)) / d
         if grdnew == 0.0:
             break
         change = abs((grdold - grdnew) / grdnew)
-        if change > chgold:
+        if change > chgold and cycle > 1:
             break
         chgold = change
         grd[i], gst[i] = grdnew, d
