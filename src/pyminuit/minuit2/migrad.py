@@ -879,6 +879,8 @@ def _refined_cycle(fcn: _Counted, x: list[float], i: int, dfmin: float, grd: lis
     The cycle count is the strategy's own ``HessianGradientNCycles`` - two at strategy 1 -
     and not a constant: it is what keeps a HESSE at the default strategy to ROOT's call
     count, a third cycle apiece being two evaluations per parameter the C++ never makes.
+    A derivative that moved by more than it did the time before is given up on only from the
+    third cycle: the one a descent leaves behind can be off by any amount.
     """
     xtf = x[i]
     dmin = 4.0 * EPS2 * (xtf + EPS2)
@@ -887,14 +889,14 @@ def _refined_cycle(fcn: _Counted, x: list[float], i: int, dfmin: float, grd: lis
     d = min(d, math.sqrt(dfmin / (abs(g2[i]) + epspri)))
     d = max(d, dmin)
     chgold, dgmin, grdold, grdnew = 10000.0, 0.0, 0.0, 0.0
-    for _ in range(cycles):
+    for cycle in range(cycles):
         fs1, fs2 = _pair(fcn, x, i, xtf, d)
         grdold, grdnew = grd[i], (fs1 - fs2) / (2.0 * d)
         dgmin = EPS * (abs(fs1) + abs(fs2)) / d
         if grdnew == 0.0:
             break
         change = abs((grdold - grdnew) / grdnew)
-        if change > chgold:
+        if change > chgold and cycle > 1:
             break
         chgold = change
         grd[i], gst[i] = grdnew, d
@@ -1142,12 +1144,12 @@ def _dot(left: list[float], right: list[float]) -> float:
     return total
 
 
-def _downhill(state: _State) -> tuple[_State, list[float], float] | None:
+def _downhill(state: _State) -> tuple[_State, list[float], float]:
     """The descent's step and its slope, with the metric made positive definite if uphill.
 
-    Nothing comes back when even a pos-def fix leaves the step pointing uphill: the
-    descent ends there with the state it has, which ``VariableMetricBuilder`` returns
-    as a valid minimum rather than a failure.
+    A slope still above nothing is one that no pos-def fix turned around: the descent ends
+    there with the state it has, which ``VariableMetricBuilder`` returns as a valid minimum
+    rather than a failure.
     """
     step = _newton(state)
     gdel = _dot(step, state.grad)
@@ -1160,8 +1162,6 @@ def _downhill(state: _State) -> tuple[_State, list[float], float] | None:
         step = _newton(state)
         gdel = _dot(step, state.grad)
         warn("VariableMetricBuilder", "gdel =", gdel)
-        if gdel > 0.0:
-            return None
     return state, step, gdel
 
 
@@ -1177,11 +1177,10 @@ def _advanced(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical:
     """
     if _dot(state.grad, state.grad) <= 0.0:
         return "stopped", state, None
-    downhill = _downhill(state)
-    if downhill is None:
+    state, step, gdel = _downhill(state)
+    if gdel > 0.0:
         states.append(state)
         return "valid", state, None
-    state, step, gdel = downhill
     slam, moved = line_search(fcn, state.x, step, gdel, f0=state.fval)
     if abs(moved - state.fval) <= abs(state.fval) * EPS:
         warn("VariableMetricBuilder", "No improvement in line search")
@@ -1248,16 +1247,19 @@ def _descend(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: 
             return states, False, False, False
         if outcome == "went" and edm > edmval and fcn.calls < maxfcn:
             continue
+        # A line search that got nowhere leaves the state it started from, whose metric may
+        # have been made positive definite for it: the errors are read off that one.
+        states[-1] = state
         break
     limited, above, stalled = _verdict(fcn.calls, maxfcn, edm, states[-1].fval, edmval)
     return states, limited, above, stalled
 
 
 def _straightened(state: _State) -> _State:
-    """``MnPosDef`` at a point whose metric has stopped descending."""
+    """``MnPosDef`` at a point whose metric has stopped descending, its EDM left as it was."""
     metric, dcovar, _ = _pos_def(state.metric, state.dcovar)
     return _State(state.x, state.fval, state.grad, state.g2, state.gstep, metric, dcovar,
-                  _edm(state.grad, metric), state.nfcn, analytical=state.analytical)  # fmt: skip
+                  state.edm, state.nfcn, analytical=state.analytical)  # fmt: skip
 
 
 def _stepped(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: bool,
