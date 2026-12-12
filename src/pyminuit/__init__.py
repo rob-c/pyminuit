@@ -69,6 +69,8 @@ class _Flags:
         given = getattr(found, "has_accurate_covar", None)
         self.has_accurate_covar = bool(
             self.has_posdef_covar and not self.has_made_posdef_covar if given is None else given)
+        #: How far MIGRAD's estimate of the covariance last moved; nothing after a HESSE.
+        self.dcovar = float(getattr(found, "dcovar", 0.0))
         #: Minuit2's ``HasValidCovariance()``, and whether the Hessian failed to invert - what
         #: ``Minuit2Minimizer::Hesse`` reads its failure code from. iminuit has neither.
         self.has_valid_covariance = bool(getattr(found, "has_valid_covariance",

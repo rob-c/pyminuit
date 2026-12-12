@@ -599,3 +599,21 @@ def test_the_parabola_replaces_the_odd_point_on_the_side_that_has_two() -> None:
     assert pyminuit2._closest(10.0, [9.5, 10.5, 9.0]) == 0
     assert pyminuit2._closest(10.0, [9.5, 10.5, 10.5]) == 2  # a tie keeps the third
     assert pyminuit2._closest(10.0, [9.0, 11.0, 10.2]) == 2
+
+
+def test_a_covariance_is_an_estimate_until_hesse_has_measured_it() -> None:
+    """``Dcovar``, which ``Minuit2Minimizer`` runs HESSE by: at strategy 0 MIGRAD stops on its
+    running estimate, where at 1 it measures one that has not settled."""
+    found = pyminuit.Minuit(_rosenbrock, [-1.2, 1.0])
+    found.strategy = 0
+    assert found.fmin.dcovar == 0.0  # nothing yet, so nothing to measure
+    found.migrad()
+    calls = found.nfcn
+    assert found.fmin.dcovar > 0.0
+    found.hesse()
+    assert found.fmin.dcovar == 0.0 and found.nfcn > calls
+    assert pyminuit2.MinimumError(None).Dcovar() == 0.0
+
+
+def _rosenbrock(p: Any) -> float:
+    return 100.0 * (p[1] - p[0] ** 2) ** 2 + (1.0 - p[0]) ** 2
