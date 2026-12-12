@@ -51,11 +51,13 @@ class FCN:
 
     ``iminuit`` wraps a Python callable into Minuit2's ``FCNBase``; what a caller then
     needs of it is ``Value(v)`` - the function at the vector ``v`` - and ``Up()``.
-    A gradient may be given, and an application that needs one asks for ``Gradient``.
+    A gradient may be given, and an application that needs one asks for ``Gradient``; beside
+    it ``hessian``, which answers a point with the matrix of second derivatives there.
     """
 
     def __init__(self, fcn: Any, gradient: Any = None, *rest: Any, **given: Any) -> None:
         self._fcn, self._gradient = fcn, gradient
+        self._hessian = given.get("hessian")
         # ``iminuit``'s ``FCN`` takes ``errordef`` and, past it, the ``up`` it is measured in;
         # a caller that passes it positionally would otherwise leave the module default in place.
         last = rest[-1] if rest else None

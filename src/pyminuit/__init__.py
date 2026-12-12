@@ -109,7 +109,9 @@ class Minuit:
         # root-two in every error and a twice-too-far MINOS crossing.
         # A gradient the caller gives, ``grad``, spares MIGRAD differencing for its own, so a
         # fit with one spends fewer calls and ends somewhere else in the last digits.
-        self._fcn = core.FCN(fcn, given.get("grad"), up_source=lambda: self._errordef)
+        # ``hessian`` beside it spares the seed and HESSE their differences too.
+        self._fcn = core.FCN(fcn, given.get("grad"), hessian=given.get("hessian"),
+                             up_source=lambda: self._errordef)  # fmt: skip
         self._raw_fcn = fcn
         self._tol = float(given.get("tol", 0.1))
         self._strategy = int(given.get("strategy", 1))

@@ -249,10 +249,12 @@ class MnUserParameters:
         self._named(name).error = float(error)
 
     def SetLimits(self, name: Any, lower: Any = None, upper: Any = None) -> None:
-        """``SetLimits(name, lo, hi)``: bounds, either of which may be left out."""
+        """``SetLimits(name, lo, hi)``: bounds, either of which may be left out - or infinite,
+        which is no bound: Minuit2 keeps a parameter on one side of a bound by a square root,
+        and the sine it uses between two has no width to take when one is not there."""
         parameter = self._named(name)
-        parameter.lower = None if lower is None else float(lower)
-        parameter.upper = None if upper is None else float(upper)
+        parameter.lower = None if lower is None or math.isinf(lower) else float(lower)
+        parameter.upper = None if upper is None or math.isinf(upper) else float(upper)
 
     def Value(self, name: Any) -> float:
         """``Value(name)``: that value."""

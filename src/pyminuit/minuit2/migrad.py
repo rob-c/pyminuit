@@ -18,7 +18,7 @@ time, so this module takes them all at once or not at all.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -227,6 +227,16 @@ class _Trafo:
             return -value / math.sqrt(value * value + 1.0)
         return 1.0
 
+    def d2int2ext(self, i: int, value: float) -> float:
+        """``D2Int2Ext``: ``d^2Pext/dPint^2``, which a Hessian takes from the gradient."""
+        each = self._free[i][1]
+        if each.lower is not None and each.upper is not None:
+            return float(-0.5 * (each.upper - each.lower) * math.sin(value))
+        bent = 1.0 / (value * value + 1.0) ** 1.5
+        if each.lower is not None:
+            return bent
+        return -bent if each.upper is not None else 0.0
+
     def external(self, internal: list[float]) -> list[float]:
         """``operator()(pstates)``: the whole external vector, fixed ones kept."""
         made = list(self._starts)
@@ -380,6 +390,37 @@ def _analytical(fcn: Any, x: list[float], trafo: _Trafo) -> tuple[list[float], N
     grad = [trafo.dint2ext(i, x[i]) * float(given[trafo.ext_of_int(i)])
             for i in range(len(x))]  # fmt: skip
     return grad, None, None
+
+
+def _user_hessian(fcn: Any) -> Any:
+    """The FCN's own second derivatives, which Minuit2 asks for only beside its gradient."""
+    return getattr(fcn, "_hessian", None) if _user_gradient(fcn) else None
+
+
+def _analytical_hessian(fcn: Any, x: list[float], trafo: _Trafo) -> list[list[float]]:
+    """``AnalyticalGradientCalculator::Hessian``: the FCN's own, in internal coordinates,
+    where a bounded parameter's bend adds its gradient's share to the diagonal."""
+    outside = trafo.external(x)
+    given, slopes = fcn._hessian(outside), fcn.Gradient(outside)
+    size = len(x)
+    made = [[0.0] * size for _ in range(size)]
+    scale = [trafo.dint2ext(i, x[i]) for i in range(size)]
+    for i in range(size):
+        at = trafo.ext_of_int(i)
+        for j in range(i, size):
+            made[i][j] = made[j][i] = (
+                scale[i] * float(given[at][trafo.ext_of_int(j)]) * scale[j]
+            )
+        made[i][i] += trafo.d2int2ext(i, x[i]) * float(slopes[at])
+    return made
+
+
+def _known_slopes(fcn: _Counted, x: list[float], trafo: _Trafo) -> _Gradient:
+    """The gradient and the curvature the FCN says itself, and for a step the length of one
+    that ``NegativeG2LineSearch`` takes where no gradient was measured with any."""
+    hessian = _analytical_hessian(fcn._fcn, x, trafo)
+    grad, _, _ = _analytical(fcn._fcn, x, trafo)
+    return grad, [hessian[i][i] for i in range(len(x))], [1.0] * len(x)
 
 
 def _user_gradient(fcn: Any) -> bool:
@@ -590,8 +631,8 @@ def _seed(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: boo
     ``1/g2``, or one where the curvature is nothing - and ``Dcovar`` starts at one,
     which says the metric is a guess. An FCN with its own gradient but no second
     derivative is seeded numerically all the same, because the seed needs a curvature;
-    the builder then uses the FCN's gradient. A start that carries a covariance is
-    seeded from that instead (:func:`_seeded_from`).
+    the builder then uses the FCN's gradient. One with both is asked for both. A start
+    that carries a covariance is seeded from that instead (:func:`_seeded_from`).
     """
     x = trafo.initial()
     fval = fcn(x)
@@ -634,7 +675,10 @@ def _seeded_from(fcn: _Counted, point: tuple[list[float], float, list[float], li
 
 def _seed_gradient(fcn: _Counted, trafo: _Trafo, x: list[float], fval: float,
                    table: dict[str, float]) -> _Gradient:  # fmt: skip
-    """The seed's gradient: the initial guess first, then the two-point rule."""
+    """The seed's gradient: the initial guess first, then the two-point rule - or what the
+    FCN says itself, where it says its second derivatives too."""
+    if _user_hessian(fcn._fcn) is not None:
+        return _known_slopes(fcn, x, trafo)
     previous = _initial_gradient(x, trafo, fcn.up())
     return _two_point(fcn, x, fval, trafo, table, previous)
 
@@ -678,6 +722,8 @@ def _walked_along(fcn: _Counted, trafo: _Trafo, table: dict[str, float], x: list
     gdel = step[i] * grad[i]
     slam, moved = line_search(fcn, x, step, gdel, f0=fval)
     x = [at + slam * move for at, move in zip(x, step, strict=True)]
+    if _user_hessian(fcn._fcn) is not None:
+        return x, moved, *_known_slopes(fcn, x, trafo)
     grad, g2, gstep = _two_point(fcn, x, moved, trafo, table, (grad, g2, gstep))
     return x, moved, grad, g2, gstep
 
@@ -708,7 +754,8 @@ def _walked_negative(fcn: _Counted, trafo: _Trafo, table: dict[str, float],
     for i in range(len(x)):
         metric[i][i] = 1.0 / g2[i] if abs(g2[i]) > EPS else 1.0
     edm = _edm(grad, metric)
-    return _State(x, fval, grad, g2, gstep, metric, 1.0, edm, fcn.calls, analytical=False,
+    known = _user_hessian(fcn._fcn) is not None
+    return _State(x, fval, grad, g2, gstep, metric, 1.0, edm, fcn.calls, analytical=known,
                   pos_def=edm >= 0.0, not_pos_def=edm < 0.0)  # fmt: skip
 
 
@@ -721,6 +768,8 @@ def _hesse(fcn: _Counted, state: _State, trafo: _Trafo, table: dict[str, float],
     pair, measured from the same steps. The result is made positive definite before
     it is inverted, which is the covariance the minimum is reported with.
     """
+    if state.analytical and _user_hessian(fcn._fcn) is not None:
+        return _hesse_known(fcn, state, trafo)
     n = len(state.x)
     x, amin = list(state.x), fcn(state.x)
     aimsag = math.sqrt(EPS2) * (abs(amin) + fcn.up())
@@ -737,6 +786,16 @@ def _hesse(fcn: _Counted, state: _State, trafo: _Trafo, table: dict[str, float],
     _refined(fcn, trafo, table, x, amin, grd, g2, gst)
     _off_diagonal(fcn, x, amin, vhmat, dirin, yy, n)
     return _inverted(fcn, state, vhmat, grd, g2, gst, table)
+
+
+def _hesse_known(fcn: _Counted, state: _State, trafo: _Trafo) -> _State:
+    """``MnHesse``'s ``ComputeAnalytical``: the FCN's own Hessian inverted, and no call made -
+    nor owned to, where the state's own count is behind the function's."""
+    made = _analytical_hessian(fcn._fcn, state.x, trafo)
+    g2 = [made[i][i] for i in range(len(made))]
+    found = _inverted(fcn, state, made, list(state.grad), g2, list(state.gstep), {"force": True})
+    found.analytical, found.nfcn = True, state.nfcn
+    return found
 
 
 def _hesse_gradient(fcn: _Counted, trafo: _Trafo, table: dict[str, float], state: _State,
@@ -1289,6 +1348,15 @@ def _continues(states: list[_State], fresh: _State,
     return _iterates(fresh.edm, edmval, abs(EPS2 * fresh.fval)), fresh.edm
 
 
+def _kept(states: list[_State], seed: _State, calls: int) -> _State:
+    """The last state of a descent. A first line search that gets nowhere is kept as a state
+    of its own, with its calls; a later one is dropped, and ROOT's minimum, whose count is its
+    last state's, never owns to the calls that one made."""
+    if states[-1] is seed and calls > seed.nfcn:
+        states.append(replace(seed, nfcn=calls))
+    return states[-1]
+
+
 def _minimum(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: bool,
              seed: _State, maxfcn: int, tolerance: float) -> _Result:  # fmt: skip
     """``VariableMetricBuilder::Minimum``, the outer loop: descend, then - when the
@@ -1303,11 +1371,11 @@ def _minimum(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: 
         iterate = False
         states, limited, above, stalled = _descend(fcn, trafo, table, analytical, states[-1],
                                                   ceiling, edmval)  # fmt: skip
-        state = states[-1]
+        state = _kept(states, seed, fcn.calls)
         if limited:
-            return _result(fcn, states, state.edm, edmval, True)
+            return _result(states, state.edm, edmval, True)
         if passes > 0 and above:
-            return _result(fcn, states, state.edm, edmval, False)
+            return _result(states, state.edm, edmval, False)
         edm = state.edm
         fresh = _refreshed(fcn, state, trafo, table, maxfcn, stalled)
         if fresh is not None:
@@ -1316,10 +1384,10 @@ def _minimum(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: 
         if passes == 0:
             ceiling = int(maxfcn * 1.3)
         passes += 1
-    return _result(fcn, states, edm, edmval, False)
+    return _result(states, edm, edmval, False)
 
 
-def _result(fcn: _Counted, states: list[_State], edm: float, edmval: float,
+def _result(states: list[_State], edm: float, edmval: float,
             limited: bool) -> _Result:  # fmt: skip
     """``FunctionMinimum``'s own verdict, from the last state the builder kept.
 
@@ -1331,7 +1399,7 @@ def _result(fcn: _Counted, states: list[_State], edm: float, edmval: float,
     above = not edm <= 10.0 * edmval
     reached = limited or state.reached_limit
     valid = state.valid and not above and not reached
-    return _Result(state, valid, above and not reached, reached, fcn.calls, state.fval,
+    return _Result(state, valid, above and not reached, reached, state.nfcn, state.fval,
                    edm, max(0, len(states) - 1))  # fmt: skip
 
 

@@ -36,6 +36,7 @@ from .data import ASYM_ERROR, FitData
 __all__ = [
     "Array",
     "Cost",
+    "GRADIENT_STEP",
     "GAUSS_NODES",
     "GAUSS_WEIGHTS",
     "KRONROD_NODES",
@@ -45,15 +46,21 @@ __all__ = [
     "STEP_FRACTION",
     "TINY",
     "chi2",
+    "chi2_gradient",
+    "chi2_hessian",
     "effective_chi2",
     "eval_log",
     "poisson",
+    "poisson_gradient",
+    "poisson_hessian",
     "running",
     "use_quiet",
 ]
 
 Array = Any
 Cost = Callable[[Array], float]
+Gradient = Callable[[Array], Array]
+Hessian = Callable[[Array], list[list[float]]]
 
 #: Half-interval Kronrod 21-point rule nodes and weights on [-1, 1].
 KRONROD_NODES = (
@@ -126,6 +133,8 @@ def _rejected(function: Any) -> Any:
 TINY = 2.0 * sys.float_info.min
 #: ``EvaluateChi2Effective``'s step: 1% of the x error, never below ``8e-8 (|x| + 1e-8)``.
 STEP_FRACTION, PRECISION = 0.01, 1e-8
+#: ``WrappedMultiTF1``'s step in a parameter, in units of its error when it has one.
+GRADIENT_STEP = 1e-3
 #: The 10-point Gauss rule on [-1, 1], nodes and weights, for integrating over a cell.
 GAUSS_NODES, GAUSS_WEIGHTS = np.polynomial.legendre.leggauss(10)
 
@@ -176,11 +185,52 @@ class Predictor:
             self._scale = volume / data.ref_volume if options.norm_bin_volume else volume
 
     def __call__(self, params: Array) -> Array:
-        values = _evaluate(self.function, self._points, params)
+        return self._over_cells(_evaluate(self.function, self._points, params))
+
+    def _over_cells(self, values: Array) -> Array:
+        """A value at every point as one for each bin, integrated or scaled as the options say."""
         if self._weights is not None:
             values = (values * self._weights).reshape(self.data.size, -1).sum(axis=1)
         scale = self._scale
         return values if np.ndim(scale) == 0 and float(scale) == 1.0 else values * scale
+
+    def gradient(self, params: Array) -> list[Array]:
+        """``WrappedMultiTF1::ParameterGradient``: how what each point should be changes with
+        each parameter - two central differences, Richardson-combined, and nothing at all for
+        a parameter the function holds fixed."""
+        values = np.asarray(params, dtype=np.float64)
+        fixed = getattr(self.function, "fixed", None)
+        errors = getattr(self.function, "parameter_errors", None)
+        found = []
+        for at in range(len(values)):
+            if fixed is not None and fixed[at]:
+                found.append(np.zeros(self.data.size))
+                continue
+            error = 0.0 if errors is None else float(errors[at])
+            step = GRADIENT_STEP * error if error != 0 else GRADIENT_STEP
+            found.append(self._over_cells(self._partial(values, at, step)))
+        return found
+
+    def curvature(self, params: Array) -> Array | None:
+        """The function's second derivatives by its parameters at each point, if it has them,
+        of shape ``(parameters, parameters, size)``; no bin's integral of them is taken."""
+        found = getattr(self.function, "curvature", None)
+        if found is None or self._weights is not None:
+            return None
+        second = found(self._points, np.asarray(params, dtype=np.float64))
+        return None if second is None else second * self._scale
+
+    def _partial(self, values: Array, at: int, step: float) -> Array:
+        """``TF1::GradientPar``: the difference over ``step`` and over half of it, combined."""
+
+        def moved(by: float) -> Array:
+            there = values.copy()
+            there[at] += by
+            return _evaluate(self.function, self._points, there)
+
+        wide = moved(step) - moved(-step)
+        narrow = 2 * (moved(step / 2) - moved(-step / 2))
+        return 1 / (2.0 * step) * (4 * narrow - wide) / 3.0
 
 
 def _capped(terms: Array, n: int) -> float:
@@ -218,6 +268,57 @@ def chi2(data: FitData, predict: Predictor) -> Cost:
         return _capped(np.where(weight > 0, terms, 0.0), data.size)
 
     return cost
+
+
+def chi2_gradient(data: FitData, predict: Predictor) -> Gradient:
+    """``EvaluateChi2Gradient``: the gradient of Neyman's chi-square by the model's own.
+
+    ROOT weighs each point by its error here whatever the options, so a Pearson chi-square
+    minimised with its gradient is led astray by it, as ROOT's is.
+    """
+    error = np.ones(data.size) if data.error is None else data.error
+    inverse = np.where(error != 0, 1.0 / np.where(error != 0, error, 1.0), 1.0)
+
+    def gradient(params: Array) -> Array:
+        f, slopes = predict(params), predict.gradient(params)
+        taken = np.isfinite(f)
+        with arithmetic_quiet(over="ignore", invalid="ignore"):
+            lead = -2.0 * (data.y - f) * inverse * inverse
+        found = []
+        for slope in slopes:
+            taken = taken & np.isfinite(slope)  # a point is left at its first bad derivative
+            with arithmetic_quiet(over="ignore", invalid="ignore"):
+                found.append(running(0.0, np.where(taken, lead * slope, 0.0)))
+        return np.array(found)
+
+    return gradient
+
+
+def _summed(slopes: list[Array], of_slopes: Array, second: Array | None, of_second: Array
+            ) -> list[list[float]]:  # fmt: skip
+    """Over the points, ``of_slopes`` times two slopes and ``of_second`` times the second
+    derivative, for every two parameters - and nothing where the model has no second
+    derivative to give, which is what ROOT's ``Hessian`` leaves of a bin's integral."""
+    size = len(slopes)
+    if second is None:
+        return [[0.0] * size for _ in range(size)]
+    with arithmetic_quiet(over="ignore", invalid="ignore"):
+        return [[running(0.0, of_second * second[k][j] + of_slopes * slopes[k] * slopes[j])
+                 for j in range(size)] for k in range(size)]  # fmt: skip
+
+
+def chi2_hessian(data: FitData, predict: Predictor) -> Hessian:
+    """``FitMethodFunction::Hessian`` of ``EvaluateChi2Residual``: the chi-square's own."""
+    inverse = np.ones(data.size) if data.error is None else 1.0 / data.error
+
+    def hessian(params: Array) -> list[list[float]]:
+        f = predict(params)
+        weight = _pearson_inverse(data, f) if data.options.exp_errors else inverse
+        squared = 2.0 * weight * weight
+        return _summed(predict.gradient(params), squared, predict.curvature(params),
+                       -squared * (data.y - f))  # fmt: skip
+
+    return hessian
 
 
 def _slope(function: Any, x: Array, ex: Array, params: Array, axis: int | None = None) -> Array:
@@ -302,3 +403,40 @@ def poisson(
         return running(0.0, terms)
 
     return cost
+
+
+def poisson_gradient(data: FitData, predict: Predictor) -> Gradient:
+    """``EvaluatePoissonLogLGradient``: the gradient of the Poisson likelihood by the model's own.
+
+    Where the model is not positive the likelihood has no gradient; ROOT pushes back with one
+    all but as large as a number can be, and so does this.
+    """
+    largest = sys.float_info.max
+
+    def gradient(params: Array) -> Array:
+        f, slopes = predict(params), predict.gradient(params)
+        above = f > 0
+        pull = 1.0 - data.y / np.where(above, f, 1.0)
+        bound = largest / (4 * data.size)
+        with arithmetic_quiet(over="ignore"):
+            return np.array([
+                running(0.0, np.where(above, slope * pull,
+                                      -np.clip(np.sqrt(largest) * slope, -bound, bound)))
+                for slope in slopes
+            ])  # fmt: skip
+
+    return gradient
+
+
+def poisson_hessian(data: FitData, predict: Predictor) -> Hessian:
+    """``FitMethodFunction::Hessian`` of ``EvaluatePoissonBinPdf``: the likelihood's own."""
+    beyond = np.where(data.y > 0, np.sqrt(sys.float_info.max), 0.0)  # where it has no value
+
+    def hessian(params: Array) -> list[list[float]]:
+        f = np.maximum(predict(params), 0.0)
+        above = np.where(f > 0, f, 1.0)
+        pull = np.where(f > 0, 1.0 - data.y / above, np.where(data.y > 0, beyond, 1.0))
+        bend = np.where(f > 0, data.y / (above * above), beyond)
+        return _summed(predict.gradient(params), bend, predict.curvature(params), pull)
+
+    return hessian
