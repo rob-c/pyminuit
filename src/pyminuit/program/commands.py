@@ -71,6 +71,13 @@ class Program(State):
         parabolic = abs(self.slope(at) * abs(self.up * square) ** 0.5)
         return above, below, parabolic, self.globcc[at] if self.covariance >= 2 else 0.0
 
+    def contour_of(self, first: int, second: int, count: int) -> list[list[float]] | None:
+        """``MNCONT`` itself: points round the minimum in the plane of two parameters, which
+        :attr:`contour` keeps, or ``None`` for a request in error."""
+        found = contour(self, (first, second), count)
+        self.contour = found or []
+        return found
+
     def execute(self, command: str, numbers: Sequence[float] = ()) -> int:
         """Run a command with its numbers."""
         word = command.upper()
@@ -332,8 +339,7 @@ def _contour(m: Program, word: str, numbers: list[float]) -> int:
     if pair[0] == 0 and m.npar == 2:
         pair = (m.free[0] + 1, m.free[1] + 1)
     count = min(int(m.words[2]) if m.words[2] >= 1 else 20, 101)
-    found = contour(m, (pair[0] - 1, pair[1] - 1), count)
-    m.contour = found or []
+    found = m.contour_of(pair[0] - 1, pair[1] - 1, count)
     if found is None:
         return 3
     return 4 if len(found) < count else 0

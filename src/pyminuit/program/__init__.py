@@ -16,6 +16,7 @@ Each algorithm is a module of functions taking the program's :class:`State`.
 from __future__ import annotations
 
 from .commands import Program
+from .driver import Driver
 from .state import BIG_EDM, UNDEFINED, State
 
-__all__ = ["BIG_EDM", "UNDEFINED", "Program", "State"]
+__all__ = ["BIG_EDM", "UNDEFINED", "Driver", "Program", "State"]
