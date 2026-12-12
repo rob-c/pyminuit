@@ -6,6 +6,7 @@ those left is not a piece of the old one: fixing a parameter narrows what correl
 
 from __future__ import annotations
 
+from ..minuit2.fma import fmuladd
 from .state import COLUMNS, State, divided
 
 __all__ = ["define", "fix", "fixed_at", "release", "set_limits"]
@@ -152,7 +153,8 @@ def _narrowed(v: list[list[float]], at: int) -> list[list[float]]:
     column = [row[at] for row in v]
     share = 1 / column[at]
     rest = [i for i in range(len(column)) if i != at]
-    return [[v[i][j] - column[min(i, j)] * column[max(i, j)] * share for j in rest] for i in rest]
+    return [[fmuladd(-(column[min(i, j)] * column[max(i, j)]), share, v[i][j]) for j in rest]
+            for i in rest]  # fmt: skip
 
 
 def release(m: State, outer: int | None = None) -> None:

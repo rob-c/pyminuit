@@ -11,6 +11,7 @@ import math
 from collections.abc import Iterator
 from typing import Any
 
+from ..minuit2.fma import fmuladd
 from .derivatives import errors, second
 from .line import parabola
 from .migrad import migrad
@@ -56,7 +57,7 @@ class _Crossing:
         """``MNEVAL``: the function so far along, minimised over the free parameters."""
         m = self.m
         for outer, middle, way in self.line:
-            m.u[outer] = middle + along * way
+            m.u[outer] = fmuladd(along, way, middle)
         value = m.at(m.x)
         if not m.npar:
             return value
@@ -93,7 +94,7 @@ class _Crossing:
     def _search(self) -> None:
         """Two points, as many as it takes for a line to rise, then parabolas."""
         first = self.point(0.0, self.furthest < self.near)
-        height = max(first[1], self.lowest + self.m.up * 0.1)
+        height = max(first[1], fmuladd(self.m.up, 0.1, self.lowest))
         self.along = math.sqrt(self.m.up / (height - self.lowest)) - 1
         if abs(height - self.aim) < self.close:
             return
@@ -122,7 +123,7 @@ class _Crossing:
                 self.m.warn("MNCROS    ", "Cannot find slope of the right sign")
                 raise _Ended(LOST)
             x0, y0 = x1, y1
-            x1, y1 = self._next(x0 + number * 0.2)
+            x1, y1 = self._next(fmuladd(number, 0.2, x0))
         return [(x0, y0), (x1, y1)]
 
     def _next(self, along: float) -> Point:
@@ -173,7 +174,7 @@ class _Crossing:
         """On from the last two of three points that are all too low."""
         (x0, y0) = three[2]
         for number in range(1, POINTS - self.taken + 1):
-            x1, y1 = self._next(x0 + number * 0.2)
+            x1, y1 = self._next(fmuladd(number, 0.2, x0))
             if divided(y1 - y0, x1 - x0) > 0:
                 return [(x0, y0), (x1, y1)]
             x0, y0 = x1, y1
@@ -196,12 +197,12 @@ class _Crossing:
     def _crossed(self, three: list[Point]) -> float:
         """Where the parabola crosses the level going up, and how steeply."""
         c0, c1, c2 = parabola([p[0] for p in three], [p[1] for p in three])
-        square = c1 * c1 - c2 * 4 * (c0 - self.aim)
+        square = fmuladd(c1, c1, -(c2 * 4 * (c0 - self.aim)))
         if square <= 0:
             raise _Ended(LOST)
         root = math.sqrt(square)
         crossings = [(-c1 + root) / (c2 * 2), (-c1 - root) / (c2 * 2)]
-        slopes = [c1 + x * 2 * c2 for x in crossings]
+        slopes = [fmuladd(x * 2, c2, c1) for x in crossings]
         which = 1 if slopes[1] > 0 else 0
         self.along = crossings[which]
         return slopes[which]
@@ -286,8 +287,8 @@ class _Minos:
         m.leave(m.x)
         self.middle, self.width = m.u[self.outer], m.werr[at]
         if m.kind[self.outer] == 1:
-            m.low[self.outer] = self.middle - self.width * 100
-            m.high[self.outer] = self.middle + self.width * 100
+            m.low[self.outer] = fmuladd(-self.width, 100.0, self.middle)
+            m.high[self.outer] = fmuladd(self.width, 100.0, self.middle)
         unit = math.sqrt(m.up / m.v[at][at])
         others = [i for i in range(m.npar) if i != at]
         self.shifts = [unit * m.v[at][i] for i in others]
@@ -327,14 +328,14 @@ class _Minos:
             m.say(f" DETERMINATION OF {word}TIVE MINOS ERROR FOR PARAMETER {outer + 1} {name}")
         limit = m.calls + self.kept.settings["max_calls"]
         m.strategy = max(self.kept.settings["strategy"] - 1, 0)
-        value = min(self.middle + sign * self.width, m.high[outer])
+        value = min(fmuladd(sign, self.width, self.middle), m.high[outer])
         value = max(value, m.low[outer])
         m.u[outer] = value
         shift = value - self.middle
         along, how = 0.0, LIMIT
         if self._moves(shift, value):
             part = shift / self.width
-            m.x = [x + part * d for x, d in zip(self.start, self.shifts, strict=True)]
+            m.x = [fmuladd(part, d, x) for x, d in zip(self.start, self.shifts, strict=True)]
             if m.level > 1:
                 m.say(f" PARAMETER {outer + 1:4d} SET TO{self.middle:11.3e} + {shift:10.3e} = "
                       f"{value:12.3e}")  # fmt: skip
@@ -343,7 +344,7 @@ class _Minos:
             along, how = _Crossing(m, [(outer, value, shift)]).search()
             if self.kept.values["amin"] - m.amin > m.up * 0.01:
                 return None
-        return self._said(word, how, value - self.middle + along * shift)
+        return self._said(word, how, fmuladd(along, shift, value - self.middle))
 
     def _moves(self, shift: float, value: float) -> bool:
         """Whether a step away from the minimum is one that arithmetic can tell."""
@@ -465,7 +466,7 @@ class _Contour:
         for at, (x, y) in enumerate(self.points):
             nx, ny = self.points[(at + 1) % len(self.points)]
             dx, dy = self.scale[0] * (x - nx), self.scale[1] * (y - ny)
-            distance = dx * dx + dy * dy
+            distance = fmuladd(dx, dx, dy * dy)
             if distance > gap:
                 best, gap = at, distance
         return best
@@ -475,7 +476,7 @@ class _Contour:
         m, at = self.m, self.widest()
         (x1, y1), (x2, y2) = self.points[at], self.points[(at + 1) % len(self.points)]
         for share in (0.5, 0.75):
-            middle = (share * x1 + (1 - share) * x2, share * y1 + (1 - share) * y2)
+            middle = (fmuladd(share, x1, (1 - share) * x2), fmuladd(share, y1, (1 - share) * y2))
             way = (y2 - y1, x1 - x2)
             factor = max(abs(way[0] * self.scale[0]), abs(way[1] * self.scale[1]))
             way = (way[0] / factor, way[1] / factor)
@@ -483,7 +484,7 @@ class _Contour:
             line = [(self.pair[i], middle[i], way[i]) for i in (0, 1)]
             along, how = _Crossing(m, line).search()
             if how <= LIMIT:
-                self.points.insert(at + 1, [middle[i] + way[i] * along for i in (0, 1)])
+                self.points.insert(at + 1, [fmuladd(way[i], along, middle[i]) for i in (0, 1)])
                 return True
             if share == 0.5:
                 m.warn("MNContour ", "Cannot find midpoint, try closer.")

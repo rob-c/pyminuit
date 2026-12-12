@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import math
 
+from ..minuit2.fma import fmuladd
 from .matrix import eigenvalues, inverted
-from .state import State
+from .state import UNDEFINED, State
 
 __all__ = ["check_gradient", "errors", "first", "make_positive", "second"]
 
@@ -210,10 +211,10 @@ def _inverted(m: State, above: list[float]) -> bool:
     for i in range(m.npar):
         for j in range(i):
             twice = inverse[i][j] * 2
-            m.edm += m.grd[i] * twice * m.grd[j]
+            m.edm = fmuladd(m.grd[i] * twice, m.grd[j], m.edm)
             m.v[i][j] = m.v[j][i] = twice
         m.v[i][i] = inverse[i][i] * 2
-        m.edm += inverse[i][i] * (m.grd[i] * m.grd[i])
+        m.edm = fmuladd(inverse[i][i], m.grd[i] * m.grd[i], m.edm)
     if m.level >= 1 and m.covariance == 3 and not m.inner:
         m.say(" COVARIANCE MATRIX CALCULATED SUCCESSFULLY")
     return True
@@ -242,7 +243,7 @@ def make_positive(m: State) -> None:
         m.say("       " + "".join(f" {value:11.4e}" for value in found))
     if smallest > least * largest:
         return
-    _forced(m, largest * 0.001 - smallest)
+    _forced(m, fmuladd(largest, 0.001, -smallest))
 
 
 def _positive_diagonal(m: State, least: float) -> None:
@@ -284,8 +285,8 @@ def _outer_error(m: State, at: int, outer: int) -> float:
     if m.kind[outer] <= 1:
         return step
     low, width = m.low[outer], m.high[outer] - m.low[outer]
-    up = low + 0.5 * (math.sin(m.x[at] + step) + 1) * width - m.u[outer]
-    down = low + 0.5 * (math.sin(m.x[at] - step) + 1) * width - m.u[outer]
+    up = fmuladd(0.5 * (math.sin(m.x[at] + step) + 1), width, low) - m.u[outer]
+    down = fmuladd(0.5 * (math.sin(m.x[at] - step) + 1), width, low) - m.u[outer]
     if step > 1:
         up = width
     return 0.5 * (abs(up) + abs(down))
@@ -296,12 +297,11 @@ def check_gradient(m: State, forced: bool) -> None:
     m.gradient = True
     if forced:
         return
-    nothing = float("nan")
-    m.gin[:] = [nothing] * len(m.gin)
+    m.gin[:] = [UNDEFINED] * len(m.gin)
     m.leave(m.x)
     m.evaluate(2)
     first(m)
-    given, missing = list(m.grd), [math.isnan(m.gin[outer]) for outer in m.free]
+    given, missing = list(m.grd), [m.gin[outer] == UNDEFINED for outer in m.free]
     m.gradient = False
     kept, m.strategy = m.strategy, 2
     _refine(m)

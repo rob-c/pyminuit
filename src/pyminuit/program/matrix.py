@@ -1,12 +1,15 @@
 """The two pieces of linear algebra Minuit does: an inverse, and eigenvalues.
 
 Both are the Fortran's own, operation for operation: an inverse differing in its last digit
-moves every step that follows it.
+moves every step that follows it. Where ``TMinuit`` adds a product in one expression the
+compiler makes it one rounding on some machines, and :func:`fmuladd` is that.
 """
 
 from __future__ import annotations
 
 import math
+
+from ..minuit2.fma import fmuladd
 
 __all__ = ["eigenvalues", "inverted"]
 
@@ -56,7 +59,7 @@ def _pivoted(m: Matrix, k: int) -> None:
     for j in range(n):
         row, p = m[j], pp[j]
         for i in range(j, n):
-            row[i] += p * q[i]
+            row[i] = fmuladd(p, q[i], row[i])
 
 
 def _reduced_row(a: Matrix, i: int, off: list[float]) -> None:
@@ -64,35 +67,35 @@ def _reduced_row(a: Matrix, i: int, off: list[float]) -> None:
     f = a[i][i - 1]
     rest = 0.0
     for k in range(i - 1):
-        rest += a[i][k] * a[i][k]
-    h = rest + f * f
+        rest = fmuladd(a[i][k], a[i][k], rest)
+    h = fmuladd(f, f, rest)
     if rest <= TINY:
         off[i] = f
         return
     g = -math.sqrt(h) if f >= 0 else math.sqrt(h)
     off[i] = g
-    h -= f * g
+    h = fmuladd(-f, g, h)
     a[i][i - 1] = f - g
     f = 0.0
     for j in range(i):
         column = a[i][j] / h
         g = 0.0
         for k in range(j + 1):
-            g += a[j][k] * a[i][k]
+            g = fmuladd(a[j][k], a[i][k], g)
         for k in range(j + 1, i):
-            g += a[k][j] * a[i][k]
+            g = fmuladd(a[k][j], a[i][k], g)
         off[j] = g / h
-        f += g * column
+        f = fmuladd(g, column, f)
     _subtracted(a, i, off, f / (h + h))
 
 
 def _subtracted(a: Matrix, i: int, off: list[float], hh: float) -> None:
     for j in range(i):
         f = a[i][j]
-        g = off[j] - hh * f
+        g = fmuladd(-hh, f, off[j])
         off[j] = g
         for k in range(j + 1):
-            a[j][k] = a[j][k] - f * off[k] - g * a[i][k]
+            a[j][k] = fmuladd(-g, a[i][k], fmuladd(-f, off[k], a[j][k]))
 
 
 def _rotated(diagonal: list[float], off: list[float], low: int, high: int) -> None:
@@ -102,8 +105,8 @@ def _rotated(diagonal: list[float], off: list[float], low: int, high: int) -> No
     for i in range(high - 1, low - 1, -1):
         g, held = c * off[i], c * h
         off[i + 1], s, c = _rotation(h, off[i], s)
-        h = c * diagonal[i] - s * g
-        diagonal[i + 1] = held + s * (c * g + s * diagonal[i])
+        h = fmuladd(c, diagonal[i], -(s * g))
+        diagonal[i + 1] = fmuladd(s, fmuladd(c, g, s * diagonal[i]), held)
     off[low], diagonal[low] = s * h, c * h
 
 
@@ -111,17 +114,17 @@ def _rotation(h: float, off: float, s: float) -> tuple[float, float, float]:
     """The rotation that takes an element off the diagonal, and what is left there."""
     if abs(h) >= abs(off):
         ratio = off / h
-        r = math.sqrt(ratio * ratio + 1)
+        r = math.sqrt(fmuladd(ratio, ratio, 1.0))
         return s * h * r, ratio / r, 1 / r
     ratio = h / off
-    r = math.sqrt(ratio * ratio + 1)
+    r = math.sqrt(fmuladd(ratio, ratio, 1.0))
     return s * off * r, 1 / r, ratio / r
 
 
 def _shift(diagonal: list[float], off: list[float], at: int) -> float:
     """What the sweep takes off the diagonal, from the corner's own eigenvalues."""
     p = (diagonal[at + 1] - diagonal[at]) / (off[at] * 2)
-    r = math.sqrt(p * p + 1)
+    r = math.sqrt(fmuladd(p, p, 1.0))
     return diagonal[at] - off[at] / (p - r if p < 0 else p + r)
 
 

@@ -8,6 +8,23 @@ Run by a PyROOT, this prints what ``tests/data/minuit.txt`` holds::
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
+
+
+def added(values: Iterable[float]) -> float:
+    """What ``sum`` makes of floats from Python 3.12, which keeps what each addition loses.
+
+    ROOT's answers were had with a later Python than this package's oldest, and a last digit
+    of the function is a last digit of every step.
+    """
+    total = lost = 0.0
+    for value in values:
+        sums = total + value
+        bigger, smaller = (total, value) if abs(total) >= abs(value) else (value, total)
+        lost += (bigger - sums) + smaller
+        total = sums
+    return total + lost
+
 
 #: What was counted, for the last function.
 COUNTS = (103, 71, 50, 41, 29, 21, 20, 11, 13, 9)
@@ -59,13 +76,13 @@ def bowl(v, gradient=None):
         for at, value in enumerate(v):
             gradient[at] = 2 * (at + 1) * (value - at - 1) + (v[0] - 1 if at == 1 else 0)
         gradient[0] += v[1] - 2 if len(v) > 1 else 0
-    total = sum((at + 1) * (value - at - 1) ** 2 for at, value in enumerate(v))
+    total = added((at + 1) * (value - at - 1) ** 2 for at, value in enumerate(v))
     return total + ((v[0] - 1) * (v[1] - 2) if len(v) > 1 else 0)
 
 
 def bent_bowl(v, gradient=None):
     """The bowl with sides that steepen, which no one step finds the bottom of."""
-    return bowl(v) + 0.001 * sum(value**4 for value in v)
+    return bowl(v) + 0.001 * added(value**4 for value in v)
 
 
 def wrong_gradient(v, gradient=None):

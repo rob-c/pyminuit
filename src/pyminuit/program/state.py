@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
+from ..minuit2.fma import fmuladd
+
 __all__ = ["BIG_EDM", "COLUMNS", "COVARIANCE", "UNDEFINED", "Fcn", "State", "divided"]
 
 #: ``FCN(npar, gradient, values, flag)``: the function, and where its gradient goes for a
@@ -154,7 +156,7 @@ class State:
         if sine * sine > 1:
             what = " BROUGHT BACK INSIDE LIMITS."
         self.warn(self.where, f"VARIABLE{outer + 1}{what}")
-        return angle, low + (high - low) * 0.5 * (math.sin(angle) + 1)
+        return angle, fmuladd((high - low) * 0.5, math.sin(angle) + 1, low)
 
     def enter(self) -> None:
         """The free parameters' internal values, from the external ones."""
@@ -169,7 +171,8 @@ class State:
                 self.u[outer] = point[at]
             else:
                 low = self.low[outer]
-                self.u[outer] = low + (math.sin(point[at]) + 1) * 0.5 * (self.high[outer] - low)
+                turned = (math.sin(point[at]) + 1) * 0.5
+                self.u[outer] = fmuladd(turned, self.high[outer] - low, low)
 
     def slope(self, at: int, value: float | None = None) -> float:
         """How fast an external value moves with the internal one."""

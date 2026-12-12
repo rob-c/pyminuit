@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
 from minuit_battery import everything
+from pyminuit.minuit2 import fma
 from pyminuit.program import Program
 from pyminuit.program.random import DRAWS
 
@@ -24,6 +26,13 @@ def _told(program: Program, step: object) -> int:
 
 
 def _ours() -> list[str]:
+    """What this package prints, its products and sums rounded once as ROOT's were on arm64."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fma, "CONTRACTS", True)
+        return _printed()
+
+
+def _printed() -> list[str]:
     said: list[str] = []
     DRAWS.seed = 12345
     for name, function, room, todo in everything():
@@ -40,12 +49,14 @@ def _ours() -> list[str]:
 
 
 def _alike(ours: str, root: str) -> bool:
-    """The same words, and numbers the same but for the rounding of the steps to them.
+    """The same line where this machine rounds as ROOT's did, and otherwise one near it.
 
-    ROOT was run on arm64, whose compiler fuses multiplications into additions, which moves
-    the last digits of every step: a derivative that is nothing but rounding is as good as any
-    other such, and one that is something has three digits of it the same.
+    ROOT was run on a Mac. Where the C library's functions are others, the last digits of
+    every step move: a derivative that is nothing but rounding is as good as any other such,
+    and one that is something has three digits of it the same.
     """
+    if sys.platform == "darwin":
+        return ours.split() == root.split()
     if NUMBER.sub("#", ours).split() != NUMBER.sub("#", root).split():
         return False
     pairs = zip(NUMBER.findall(ours), NUMBER.findall(root), strict=True)

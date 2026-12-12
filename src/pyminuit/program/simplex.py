@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 
+from ..minuit2.fma import fmuladd
 from .printing import results
 from .random import Draws
 from .state import BIG_EDM, State
@@ -113,13 +114,13 @@ class _Simplex:
         for at in range(self.n):
             total = 0.0
             for corner in self.corners:
-                total += share * corner[at]
-            middle.append(total - share * self.corners[self.high][at])
+                total = fmuladd(share, corner[at], total)
+            middle.append(fmuladd(-share, self.corners[self.high][at], total))
         return middle
 
     def mixed(self, weight: float, a: list[float], b: list[float]) -> list[float]:
         """So much of one point and the rest of another."""
-        return [weight * x + (1 - weight) * y for x, y in zip(a, b, strict=True)]
+        return [fmuladd(weight, x, (1 - weight) * y) for x, y in zip(a, b, strict=True)]
 
     def stretch(self, middle: list[float], star: list[float], value: float) -> None:
         """A reflection that was the best yet, taken as far as it goes on being better."""
@@ -263,8 +264,8 @@ def _wander(m: State, failures: int, draws: Draws) -> int:
     for _ in range(failures * 10):
         if failed >= failures:
             break
-        steps = [(draws() + draws() - 1) * 0.5 * d for d in m.dirin]
-        point = [x + step for x, step in zip(middle, steps, strict=True)]
+        steps = [(draws() + draws() - 1) * 0.5 for _ in m.dirin]
+        point = [fmuladd(step, d, x) for x, step, d in zip(middle, steps, m.dirin, strict=True)]
         value = m.at(point)
         if value < m.amin:
             best, failed = point, 0
