@@ -50,6 +50,7 @@ __all__ = [
     "chi2_hessian",
     "effective_chi2",
     "eval_log",
+    "use_fused_arrays",
     "poisson",
     "poisson_gradient",
     "poisson_hessian",
@@ -116,6 +117,24 @@ def running(start: float, values: Any) -> float:
     if not len(arr):
         return float(start)
     return float(np.add.accumulate(np.concatenate(([float(start)], arr)))[-1])
+
+
+def _separately(a: Array, b: Array, c: Array) -> Array:
+    """``a * b + c`` with the product rounded first, as NumPy's operators do it."""
+    return a * b + c
+
+
+#: How a product is added to a term, over whole arrays: what :func:`use_fused_arrays` was given.
+_PRODUCT: list[Callable[[Array, Array, Array], Array]] = [_separately]
+
+
+def use_fused_arrays(fn: Callable[[Array, Array, Array], Array] | None) -> None:
+    """Install ``a * b + c`` of arrays as the compiled likelihood rounds it; ``None`` undoes it.
+
+    The scalar operation is this package's own, but a correctly rounded one of arrays is a
+    library's work, and this package needs none: one that has it hands it over here.
+    """
+    _PRODUCT[0] = fn or _separately
 
 
 def _evaluate(function: Any, points: Any, params: Any) -> Array:
@@ -391,15 +410,14 @@ def poisson(
     def cost(params: Array) -> float:
         f = np.maximum(predict(params), 0.0)
         if weights is None:
-            terms = np.where(filled, y * (log_y - eval_log(f)), 0.0)
-            if extended:
-                terms = (f - y) + terms
+            start = f - y if extended else np.zeros(data.size)
+            terms = np.where(filled, _PRODUCT[0](y, log_y - eval_log(f), start), start)
         else:
             with arithmetic_quiet(divide="ignore", invalid="ignore"):
                 ratio = eval_log(f / np.where(y != 0, y, 1.0))
             terms = np.where(y != 0, -weights * y * ratio, 0.0)
             if extended:
-                terms = terms + weights * (f - y)
+                terms = _PRODUCT[0](weights, f - y, terms)
         return running(0.0, terms)
 
     return cost

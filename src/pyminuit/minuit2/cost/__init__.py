@@ -24,6 +24,7 @@ from .binned import (
     poisson_gradient,
     poisson_hessian,
     running,
+    use_fused_arrays,
     use_quiet,
 )
 from .data import ASYM_ERROR, COORD_ERROR, NO_ERROR, VALUE_ERROR, DataOptions, FitData
@@ -78,6 +79,7 @@ __all__ = [
     "trimmed",
     "unbinned_nll",
     "use_fma",
+    "use_fused_arrays",
     "use_log",
     "use_quiet",
 ]

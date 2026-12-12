@@ -21,6 +21,7 @@ from pyminuit.minuit2.cost import (
     solve,
     trimmed,
     unbinned_nll,
+    use_fused_arrays,
 )
 
 
@@ -122,3 +123,29 @@ def test_unbinned_nll_and_barlow_beeston_fraction_cost() -> None:
     assert fc.chisquare(total, fitted) < 1e-4
     assert eval_log(np.array([0.0, 1.0])).shape == (2,)
     assert parse("QLR").quiet is True
+
+
+@pytest.mark.parametrize("squares", [False, True])
+@pytest.mark.parametrize("extended", [False, True])
+def test_a_likelihood_s_products_are_added_by_what_is_installed(squares, extended) -> None:
+    data = FitData(
+        x=np.array([[0.5], [1.5], [2.5]]), y=np.array([3.0, 0.0, 7.0]),
+        error=np.sqrt([3.0, 1.0, 14.0]), kind=VALUE_ERROR, options=DataOptions(),
+        sum_content=10.0, sum_error2=18.0,
+    )
+    cost = poisson(data, Predictor(lambda x, p: p[0] + p[1] * x, data), extended, squares)
+    usual = cost(np.array([1.0, 2.0]))
+    added = []
+
+    def fused(a, b, c):
+        added.append(np.broadcast_shapes(np.shape(a), np.shape(b), np.shape(c)))
+        return a * b + c
+
+    use_fused_arrays(fused)
+    try:
+        assert cost(np.array([1.0, 2.0])) == usual
+        assert added == ([(3,)] if extended or not squares else [])
+    finally:
+        use_fused_arrays(None)
+    assert cost(np.array([1.0, 2.0])) == usual
+    assert len(added) < 2
