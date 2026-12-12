@@ -617,3 +617,22 @@ def test_a_covariance_is_an_estimate_until_hesse_has_measured_it() -> None:
 
 def _rosenbrock(p: Any) -> float:
     return 100.0 * (p[1] - p[0] ** 2) ** 2 + (1.0 - p[0]) ** 2
+
+
+def test_a_gradient_the_caller_gives_is_the_one_migrad_follows():
+    """``math/exampleFunction.py``: ROOT fits Rosenbrock's valley from the origin in 146 calls
+    differencing the function, and in 76, to another last digit, told its derivatives."""
+    def valley(at):
+        return 100 * (at[1] - at[0] * at[0]) ** 2 + (1 - at[0]) ** 2
+
+    def slope(at):
+        x, y = at
+        return [2 * (200 * x * x * x - 200 * x * y + x - 1), 200 * (y - x * x)]
+
+    for grad, calls, lowest in ((None, 146, 1.687e-08), (slope, 76, 2.72222e-08)):
+        made = pyminuit.Minuit(valley, [0.0, 0.0], grad=grad, tol=0.01)
+        made.errors = [0.3, 0.3]
+        made.migrad()
+        assert made.valid
+        assert made.nfcn == calls
+        assert made.fval == pytest.approx(lowest, rel=1e-5)
