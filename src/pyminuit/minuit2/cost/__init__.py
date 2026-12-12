@@ -31,6 +31,7 @@ from .fraction import ERRORDEF, FractionCost, use_fma, use_log
 from .guesses import init_2d_gaus, init_expo, init_gaus, initial
 from .linear import design, solve, trimmed
 from .options import FitOptions, parse
+from .products import chi2_products, forward, poisson_products
 from .unbinned import unbinned_nll
 
 __all__ = [
@@ -58,9 +59,11 @@ __all__ = [
     "chi2",
     "chi2_gradient",
     "chi2_hessian",
+    "chi2_products",
     "design",
     "effective_chi2",
     "eval_log",
+    "forward",
     "init_2d_gaus",
     "init_expo",
     "init_gaus",
@@ -69,6 +72,7 @@ __all__ = [
     "poisson",
     "poisson_gradient",
     "poisson_hessian",
+    "poisson_products",
     "running",
     "solve",
     "trimmed",

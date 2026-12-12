@@ -28,6 +28,7 @@ __all__ = [
     "FunctionMinimum",
     "MinuitParameter",
     "MnContours",
+    "MnFumiliMinimize",
     "MnHesse",
     "MnMigrad",
     "MnMinimize",
@@ -58,6 +59,8 @@ class FCN:
     def __init__(self, fcn: Any, gradient: Any = None, *rest: Any, **given: Any) -> None:
         self._fcn, self._gradient = fcn, gradient
         self._hessian = given.get("hessian")
+        #: ``FumiliFCNBase``: both at once, the Hessian as Fumili takes it.
+        self._fumili = given.get("fumili")
         # ``iminuit``'s ``FCN`` takes ``errordef`` and, past it, the ``up`` it is measured in;
         # a caller that passes it positionally would otherwise leave the module default in place.
         last = rest[-1] if rest else None
@@ -85,6 +88,14 @@ class FCN:
         if self._gradient is not None:
             return [float(each) for each in self._gradient(list(values))]
         return _gradient(self.Value, list(values))
+
+    def Fumili(self, values: Any) -> tuple[Any, Any]:
+        """``EvaluateAll(v)``: the gradient, and the Hessian of products of first derivatives."""
+        if self._fumili is None:
+            raise TypeError("Fumili needs a function that says its gradient and its Hessian: "
+                            "make the FCN with fumili=, a callable that answers with both.")
+        found: tuple[Any, Any] = self._fumili(list(values))
+        return found
 
     def NCalls(self) -> int:
         return self._nfcn
@@ -282,12 +293,13 @@ class _Configured:
 class MnMigrad(_Configured):
     """``MnMigrad``: MIGRAD, Minuit2's variable-metric method."""
 
+    ENGINE: Any = pyminuit2.MnMigrad
+
     def __call__(self, maxfcn: Any = 0, tolerance: Any = 0.1) -> Found:
         """``app(maxfcn, tolerance)``: minimise. The engine caps its own steps, so ``maxfcn``
         only says whether a caller asked for a cap at all, which the call-limit flag reports."""
-        made = pyminuit2.MnMigrad(self._fcn, self._parameters(),
-                                  pyminuit2.MnStrategy(self._strategy),
-                                  float(tolerance) if tolerance else self._tolerance)
+        made = self.ENGINE(self._fcn, self._parameters(), pyminuit2.MnStrategy(self._strategy),
+                           float(tolerance) if tolerance else self._tolerance)  # fmt: skip
         minimum = made(int(maxfcn))
         # Minuit2's MIGRAD ends with its own Hessian when the strategy asks for one, so the
         # minimum already carries the covariance and each parameter its error; a second
@@ -309,6 +321,12 @@ class MnMigrad(_Configured):
 
     def Strategy(self) -> int:
         return self._strategy
+
+
+class MnFumiliMinimize(MnMigrad):
+    """``MnFumiliMinimize``: Newton's steps on the Hessian a sum over points all but knows."""
+
+    ENGINE = pyminuit2.MnFumiliMinimize
 
 
 class MnSimplex(_Configured):

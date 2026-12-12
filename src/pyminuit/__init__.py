@@ -110,7 +110,9 @@ class Minuit:
         # A gradient the caller gives, ``grad``, spares MIGRAD differencing for its own, so a
         # fit with one spends fewer calls and ends somewhere else in the last digits.
         # ``hessian`` beside it spares the seed and HESSE their differences too.
+        # ``fumili`` is both as Fumili wants them, which ``fumili()`` cannot do without.
         self._fcn = core.FCN(fcn, given.get("grad"), hessian=given.get("hessian"),
+                             fumili=given.get("fumili"),
                              up_source=lambda: self._errordef)  # fmt: skip
         self._raw_fcn = fcn
         self._tol = float(given.get("tol", 0.1))
@@ -260,6 +262,13 @@ class Minuit:
                 self._absorb(found)
         self._found = found
         return found
+
+    def fumili(self, ncall: Any = None) -> Any:
+        """``fumili()``: Minuit2's Fumili from the current values."""
+        made = core.MnFumiliMinimize(self._fcn, core.MnUserParameterState(self._parameters()),
+                                     core.MnStrategy(self._strategy))  # fmt: skip
+        self._absorb(made(0 if ncall is None else int(ncall), self._tol))
+        return self._found
 
     def simplex(self, ncall: Any = None) -> Any:
         """``simplex()``: the minimisation by Nelder and Mead's simplex."""

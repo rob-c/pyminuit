@@ -80,6 +80,8 @@ class _State:
     #: diagonal ``Minuit2Minimizer::Hesse`` reads its failure code from.
     hesse_failed: bool = False
     invert_failed: bool = False
+    #: ``MinimumError::Hessian()``, where an updator stored one beside its inverse: Fumili's.
+    hessian: list[list[float]] | None = None
 
     @property
     def valid(self) -> bool:

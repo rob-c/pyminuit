@@ -19,6 +19,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, ClassVar, NamedTuple
 
+from .fumili import fumili as _fumili_of
 from .migrad import _Trafo
 from .migrad import hesse as _hesse_of
 from .migrad import migrad as _migrad_of
@@ -31,6 +32,7 @@ __all__ = [
     "FunctionMinimum",
     "MinimumError",
     "MinuitParameter",
+    "MnFumiliMinimize",
     "MnHesse",
     "MnMigrad",
     "MnPrint",
@@ -1031,6 +1033,18 @@ class MnHesse:
             self._minimum._above_max_edm = False
             self._minimum._ncalls = found.nfcn
         return made.UserState()
+
+
+class MnFumiliMinimize(MnMigrad):
+    """``MnFumiliMinimize``: the minimum by Fumili, :func:`pyminuit.minuit2.fumili.fumili`."""
+
+    def __call__(self, maxfcn: Any = 0) -> FunctionMinimum:
+        """The FCN's ``Fumili(values)`` is asked for its gradient and Hessian at each point."""
+        result = _fumili_of(self._fcn, self._parameters, self._strategy.Strategy(),
+                            self._tolerance, int(maxfcn))  # fmt: skip
+        return _reported(self._fcn, self._parameters, result.state, result.fval, result.edm,
+                         result.valid, result.calls, result.iterations,
+                         result.above_max_edm)  # fmt: skip
 
 
 def _reported(fcn: Any, parameters: MnUserParameters, state: Any, fval: float, edm: float,
