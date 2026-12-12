@@ -12,7 +12,9 @@ and limits the function already has.
 
 These are ROOT's routines, statement for statement, over the fit's points
 in the order ``FillData`` made them: the smallest gap between successive
-points is the "bin width", as ROOT takes it.
+points is the "bin width", as ROOT takes it, and a multiply and an add written
+together are rounded once where ROOT's compiler fuses them: MIGRAD starts here, so
+a last digit lost in the guess is one lost in every error of the fit.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from typing import Any
 
 import numpy as np
 
+from ..fma import fmuladd
 from .data import FitData
 
 __all__ = ["initial", "peak_seed_2d"]
@@ -43,15 +46,15 @@ def _moments(x: Any, values: Any) -> tuple[float, float, float, float] | None:
     sumx = sumx2 = allcha = 0.0
     for i in range(n):
         val, xi = float(values[i]), float(x[i])
-        sumx += val * xi
-        sumx2 += val * xi * xi
+        sumx = fmuladd(val, xi, sumx)
+        sumx2 = fmuladd(val * xi, xi, sumx2)
         allcha += val
         if i > 0 and xi - float(x[i - 1]) < width:
             width = xi - float(x[i - 1])
     if allcha <= 0:
         return None
     mean = sumx / allcha
-    rms = sumx2 / allcha - mean * mean
+    rms = fmuladd(-mean, mean, sumx2 / allcha)
     rms = math.sqrt(rms) if rms > 0 else width * n / 4
     return allcha, mean, rms, width
 
@@ -181,7 +184,7 @@ def init_expo(data: FitData, function: Any) -> None:
     elif vmin <= 0 and vmax <= 0:
         vmin = vmax = 1.0
     slope = math.log(vmax / vmin) / (xmax - xmin)
-    function.set_parameters(math.log(vmin) - slope * xmin, slope)
+    function.set_parameters(fmuladd(-slope, xmin, math.log(vmin)), slope)
 
 
 #: The starting guess for each shape ROOT starts from the data.
