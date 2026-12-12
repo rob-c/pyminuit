@@ -237,20 +237,28 @@ class Minuit:
             low, high = self._limits[index]
             if low > high:
                 raise ValueError(f"the limits of {name} are ({low}, {high}), low above high")
-            parameters.Add(name, self._values[index], self._errors[index])
+            made = parameters.Add(name, self._values[index], self._errors[index])
+            if self._found is not None:
+                made.const = False  # an earlier run's error of nothing, and no constant
             if low < high:
                 parameters.SetLimits(name, low, high)
             if self._fixed[index]:
                 parameters.Fix(name)
         return parameters
 
-    def migrad(self, ncall: Any = None, iterate: Any = 1, use_simplex: bool = False) -> Any:
-        """``migrad()``: MIGRAD from the current values; ``iterate`` times, as Minuit2's ``M``."""
+    def migrad(self, ncall: Any = None, iterate: Any = 1, use_simplex: bool = False,
+               resume: bool = False) -> Any:  # fmt: skip
+        """``migrad()``: MIGRAD from the current values; ``iterate`` times, as Minuit2's ``M``.
+
+        ``resume`` goes on from the last minimum as ``Minuit2Minimizer::Minimize`` does when it
+        is called again: its covariance, if it has a valid one, is the first metric.
+        """
         limit = 0 if ncall is None else int(ncall)
         found = None
         for _ in range(max(1, int(iterate))):
             made = core.MnMigrad(self._fcn, core.MnUserParameterState(self._parameters()),
                                  core.MnStrategy(self._strategy))  # fmt: skip
+            made.carried = _carried(self._found) if resume else None
             found = made(limit, self._tol)
             self._absorb(found)
             if use_simplex and not found.is_valid:
@@ -335,6 +343,12 @@ class Minuit:
             self._errors = [float(held.Params()[at].error) for at in range(len(self._names))]
         self._covariance = _scattered(_covariance_of(state), held, len(self._names))
         self._ncalls = int(getattr(found, "ncalls", self._ncalls))
+
+
+def _carried(found: Any) -> list[list[float]] | None:
+    """The internal covariance of a minimum that has a valid one."""
+    state = getattr(getattr(found, "_src", None), "_internal", None)
+    return None if state is None or not state.valid else state.metric
 
 
 def _covariance_of(state: Any) -> list[list[float]] | None:

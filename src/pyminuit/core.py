@@ -282,13 +282,16 @@ class _Configured:
 class MnMigrad(_Configured):
     """``MnMigrad``: MIGRAD, Minuit2's variable-metric method."""
 
+    #: The internal covariance an earlier minimum left, which seeds the next descent.
+    carried: list[list[float]] | None = None
+
     def __call__(self, maxfcn: Any = 0, tolerance: Any = 0.1) -> Found:
         """``app(maxfcn, tolerance)``: minimise. The engine caps its own steps, so ``maxfcn``
         only says whether a caller asked for a cap at all, which the call-limit flag reports."""
         made = pyminuit2.MnMigrad(self._fcn, self._parameters(),
                                   pyminuit2.MnStrategy(self._strategy),
                                   float(tolerance) if tolerance else self._tolerance)
-        minimum = made(int(maxfcn))
+        minimum = made(int(maxfcn), covariance=self.carried)
         # Minuit2's MIGRAD ends with its own Hessian when the strategy asks for one, so the
         # minimum already carries the covariance and each parameter its error; a second
         # Hessian here would spend the calls a caller's ``NFcn`` counts for the same matrix.
@@ -595,7 +598,9 @@ def _copied(source: Any) -> Any:
     made = pyminuit2.MnUserParameters()
     entries = source.Params() if hasattr(source, "Params") else list(source)
     for entry in entries:
-        made.Add(entry.name, entry.value, entry.error or 0.1)
+        kept = made.Add(entry.name, entry.value, entry.error or 0.1)
+        if not entry.error and not entry.const:
+            kept.error = 0.0  # no guess: Minuit2 steps such a parameter by its precision
         if entry.LowerLimit() > -math.inf or entry.UpperLimit() < math.inf:
             made.SetLimits(entry.name, entry.LowerLimit(), entry.UpperLimit())
         if entry.fixed:
