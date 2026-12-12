@@ -6,6 +6,7 @@ of it is a step downhill and not the bottom.
 
 from __future__ import annotations
 
+from ..minuit2.fma import fmuladd
 from .state import State
 
 __all__ = ["minimise_along", "parabola"]
@@ -23,30 +24,36 @@ Triple = tuple[float, float, float]
 def parabola(xs: list[float], ys: list[float]) -> Triple:
     """``MNPFIT``: the parabola through three points, as its three coefficients."""
     mean = (xs[0] + xs[1] + xs[2]) / 3.0
-    x2 = x3 = x4 = y = xy = x2y = 0.0
-    for x, t in zip(xs, ys, strict=True):
-        s = x - mean
-        s2 = s * s
-        x2 += s2
-        x3 += s * s2
-        x4 += s2 * s2
-        y += t
-        xy += s * t
-        x2y += s2 * t
+    x2, x3, x4, y, xy, x2y = _summed([x - mean for x in xs], ys)
     c0, c1, c2 = _solved((x2, x3, x4), (y, xy, x2y))
-    return c0 + mean * (mean * c2 - c1), c1 - mean * 2 * c2, c2
+    return fmuladd(mean, fmuladd(mean, c2, -c1), c0), fmuladd(-(mean * 2), c2, c1), c2
+
+
+def _summed(xs: list[float], ys: list[float]) -> list[float]:
+    """The sums of powers of ``x``, of ``y`` and of their products, that a parabola needs.
+
+    ROOT's compiler takes the points by twos and adds each product as it is; only the third,
+    which is left over, is multiplied and added in one rounding.
+    """
+    products = [(s * s, s, t) for s, t in zip(xs, ys, strict=True)]
+    x2 = products[0][0] + products[1][0] + products[2][0]
+    sums = [x2, 0.0, 0.0, ys[0] + ys[1] + ys[2], 0.0, 0.0]
+    for at, (s2, s, t) in enumerate(products):
+        for place, a, b in ((1, s, s2), (2, s2, s2), (4, s, t), (5, s2, t)):
+            sums[place] = fmuladd(a, b, sums[place]) if at == 2 else sums[place] + a * b
+    return sums
 
 
 def _solved(powers: Triple, sums: Triple) -> Triple:
     """The parabola about the mean of its points; nothing where two of them are one."""
     x2, x3, x4 = powers
     y, xy, x2y = sums
-    a = (3.0 * x4 - x2 * x2) * x2 - 3.0 * (x3 * x3)
+    a = fmuladd(fmuladd(3.0, x4, -(x2 * x2)), x2, -(3.0 * (x3 * x3)))
     if a == 0:
         return 0.0, 0.0, 0.0
-    c2 = (x2 * (3.0 * x2y - x2 * y) - 3.0 * x3 * xy) / a
-    c1 = (xy - x3 * c2) / x2
-    return (y - x2 * c2) / 3.0, c1, c2
+    c2 = fmuladd(x2, fmuladd(3.0, x2y, -(x2 * y)), -(3.0 * x3 * xy)) / a
+    c1 = fmuladd(-x3, c2, xy) / x2
+    return fmuladd(-x2, c2, y) / 3.0, c1, c2
 
 
 class _Search:
@@ -71,7 +78,8 @@ class _Search:
 
     def value(self, along: float) -> float:
         """The function so far along."""
-        found = self.m.at([x + along * d for x, d in zip(self.start, self.step, strict=True)])
+        found = self.m.at([fmuladd(along, d, x)
+                           for x, d in zip(self.start, self.step, strict=True)])  # fmt: skip
         self.points.append((along, found))
         return found
 
@@ -112,7 +120,7 @@ class _Search:
 
     def _vertex(self, along: float, last: float, slope: float) -> float:
         """The vertex of the parabola of a slope at the start and a value further on."""
-        bend = (last - self.points[0][1] - slope * along) * 2 / (along * along)
+        bend = fmuladd(-slope, along, last - self.points[0][1]) * 2 / (along * along)
         vertex = -slope / bend if bend != 0 else 1.0
         if vertex < 0 or vertex > self.longest:
             vertex = self.longest
@@ -136,7 +144,7 @@ class _Search:
         self.longest = max(self.longest, abs(best) * 2)
         _, c1, c2 = parabola([p[0] for p in three], [p[1] for p in three])
         if c2 <= 0:
-            falling = c2 * 2 * best + c1 <= 0
+            falling = fmuladd(c2 * 2, best, c1) <= 0
             along = best + self.longest if falling else best - self.longest
         else:
             along = min(-c1 / (c2 * 2), best + self.longest)

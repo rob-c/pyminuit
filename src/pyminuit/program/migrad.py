@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..minuit2.fma import fmuladd
 from .derivatives import errors, first, make_positive, second
 from .line import minimise_along
 from .printing import correlations, results
@@ -110,9 +111,9 @@ def _start(run: _Run) -> Stage | None:
     edm, gs = 0.0, run.gs
     for i in range(m.npar):
         for j in range(i):
-            edm += gs[i] * m.v[i][j] * gs[j]
-        edm += gs[i] * gs[i] * 0.5 * m.v[i][i]
-    m.edm = edm * 0.5 * (m.change * 3 + 1)
+            edm = fmuladd(gs[i] * m.v[i][j], gs[j], edm)
+        edm = fmuladd(gs[i] * gs[i] * 0.5, m.v[i][i], edm)
+    m.edm = edm * 0.5 * fmuladd(m.change, 3.0, 1.0)
     if m.edm < 0:
         m.warn("MIGRAD", "STARTING MATRIX NOT POS-DEFINITE.")
         m.doubt()
@@ -167,9 +168,9 @@ def _aimed(run: _Run) -> float:
     for i in range(n):
         row = 0.0
         for j in range(n):
-            row += m.v[i][j] * run.gs[j]
+            row = fmuladd(m.v[i][j], run.gs[j], row)
         run.step[i] = row * -0.5
-        slope += run.step[i] * run.gs[i]
+        slope = fmuladd(run.step[i], run.gs[i], slope)
     return slope
 
 
@@ -211,13 +212,13 @@ def _turned(run: _Run) -> tuple[float, float]:
     for i in range(n):
         row = moved = 0.0
         for j in range(n):
-            moved += m.v[i][j] * changes[j]
-            row += m.v[i][j] * m.grd[j]
+            moved = fmuladd(m.v[i][j], changes[j], moved)
+            row = fmuladd(m.v[i][j], m.grd[j], row)
         run.vg[i] = moved * 0.5
-        gvg += changes[i] * run.vg[i]
-        along += m.dirin[i] * changes[i]
-        edm += m.grd[i] * row * 0.5
-    m.edm = edm * 0.5 * (m.change * 3 + 1)
+        gvg = fmuladd(changes[i], run.vg[i], gvg)
+        along = fmuladd(m.dirin[i], changes[i], along)
+        edm = fmuladd(m.grd[i] * row, 0.5, edm)
+    m.edm = edm * 0.5 * fmuladd(m.change, 3.0, 1.0)
     return along, gvg
 
 
@@ -241,7 +242,7 @@ def _mended(run: _Run, along: float, gvg: float) -> None:
     flat = [m.dirin[i] / along - vg[i] / gvg for i in range(n)]
     for i in range(n):
         for j in range(i + 1):
-            m.v[i][j] += gvg * 2 * flat[i] * flat[j]
+            m.v[i][j] = fmuladd(gvg * 2 * flat[i], flat[j], m.v[i][j])
             m.v[j][i] = m.v[i][j]
 
 
