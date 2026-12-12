@@ -394,19 +394,17 @@ class MnMinos:
         made = pyminuit2.MnMinos(name, self._fcn, inner,
                                  float(tolerance) if tolerance else self._tolerance,
                                  self._strategy)  # fmt: skip
-        lower, upper = made()
-        centre = float(parameters.Value(name))
-        low, high = float(lower[0]), float(upper[0])
-        # Minuit2's own convention: ``lower``/``upper`` are the interval's ends, and the
-        # errors are how far each is from the minimum.
+        # An end whose crossing was not found is given the parabolic error, and says so: ROOT
+        # has no MINOS error for a parameter that lacks either.
+        upper, lower = made.ends()
         return MinosRecord(
             number=number,
-            lower=low - centre,
-            upper=high - centre,
-            minimum=centre,
-            is_valid=True,
-            lower_valid=True,
-            upper_valid=True,
+            lower=float(lower.error),
+            upper=float(upper.error),
+            minimum=float(parameters.Value(name)),
+            is_valid=lower.valid and upper.valid,
+            lower_valid=lower.valid,
+            upper_valid=upper.valid,
             nfcn=int(getattr(self._fcn, "_nfcn", 0)),
         )
 

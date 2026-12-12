@@ -197,3 +197,23 @@ def test_a_likelihood_is_pushed_back_hard_from_where_the_model_is_not_positive()
     predict = Predictor(Bell(), data)
     assert poisson_gradient(data, predict)(below)[0] < -1e150
     assert poisson_hessian(data, predict)(below)[0][0] > 1e150
+
+
+def test_a_parameter_both_ends_of_which_minos_cannot_find_has_no_minos_error() -> None:
+    """A minimum whose errors mean nothing: the walk starts far too far out to come back."""
+    x, y = np.arange(-2.75, 3.0, 0.5), np.array([3.0, 9, 22, 48, 81, 97, 104, 78, 45, 27, 8, 2])
+
+    def cost(p):
+        return float(np.sum((y - Bell().evaluate(x, p)) ** 2 / y))
+
+    def slopes(p):
+        return [differenced(cost, np.array(p), k, 1e-5) for k in range(3)]
+
+    made = pyminuit.Minuit(cost, [103.65, -0.0037, 1.00835], name=("a", "b", "c"), tol=0.01,
+                           grad=slopes, hessian=lambda p: [[0.0] * 3] * 3)  # fmt: skip
+    made.migrad()
+    assert made.errors == pytest.approx([2.0, 2.0, 2.0], rel=1e-4)
+    made.minos()
+    assert made.merrors["a"].is_valid
+    assert not made.merrors["b"].is_valid
+

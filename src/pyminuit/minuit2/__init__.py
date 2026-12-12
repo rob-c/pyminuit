@@ -1149,26 +1149,26 @@ class MnMinos:
     def __call__(self, maximum_calls: Any = 0, precision: Any = None) -> Any:
         up = self._up()
         centre = self._state._parameters.Value(self._name)
-        above = self._side(1, int(maximum_calls))
-        below = self._side(-1, int(maximum_calls))
-        return (centre + below, up), (centre + above, up)
+        above, below = self.ends(int(maximum_calls))
+        return (centre + below.error, up), (centre + above.error, up)
 
-    def _side(self, direction: int, maxcalls: int) -> float:
-        """``MinosError::Upper`` or ``Lower``: how far that end is from the minimum.
-
-        It is the state's error times one more than the crossing's ``aopt`` - which is
-        itself measured in units of that error, from the point one error out - the
-        error cut back to the room the parameter's limit leaves. A crossing past the
-        limit is the limit itself, and an invalid crossing falls back to the Hessian
-        error, as Minuit2's own ``MinosError`` does.
-        """
-        return self._end(direction, maxcalls).error
+    def ends(self, maximum_calls: int = 0) -> tuple[_End, _End]:
+        """The upper end and the lower, in the order walked: each end's error, and whether
+        its crossing was found."""
+        return self._end(1, maximum_calls), self._end(-1, maximum_calls)
 
     def _end(self, direction: int, maxcalls: int) -> _End:
         """One end of the interval with ``MinosError``'s two verdicts on it: whether the walk
         stopped on the parameter's limit, and whether it found its crossing at all - which a
         new minimum, a probe Minuit2 could not minimise or a walk that ran out of steps
-        each deny, and which ``MnContours`` reads before it walks anywhere."""
+        each deny, and which ``MnContours`` reads before it walks anywhere.
+
+        The error is the state's times one more than the crossing's ``aopt`` - which is
+        itself measured in units of that error, from the point one error out - the
+        error cut back to the room the parameter's limit leaves. A crossing past the
+        limit is the limit itself, and an invalid crossing falls back to the Hessian
+        error, as Minuit2's own ``MinosError`` does.
+        """
         entry = self._state._parameters[self._name]
         bound = entry.UpperLimit() if direction > 0 else entry.LowerLimit()
         try:
