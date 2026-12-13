@@ -15,7 +15,9 @@
   ``f - y`` it is the multinomial likelihood of ``MULTI``.
 
 A term that comes out infinite or NaN is capped at ``DBL_MAX / n``, as ROOT
-caps it, and the terms are added in order, as ROOT's loop adds them. The
+caps it, and the terms are added in order, as ROOT's loop adds them - or, with
+the threads :func:`threads` tells of, in as many pieces as there are threads
+and then piece by piece, as ROOT adds them under ``EnableImplicitMT``. The
 function is evaluated at the bin centres, or integrated over each bin with
 ``I`` - a 21-point Gauss-Kronrod rule on the bin in one dimension, the
 10-point Gauss rule on each axis of it in more, where ROOT's integrator is
@@ -26,7 +28,9 @@ bin's size with ``WIDTH``.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -55,6 +59,7 @@ __all__ = [
     "poisson_gradient",
     "poisson_hessian",
     "running",
+    "threads",
     "use_quiet",
 ]
 
@@ -109,6 +114,36 @@ def use_quiet(factory: Callable[..., Any]) -> None:
 def arithmetic_quiet(**how: Any) -> Any:
     """Suppress NumPy floating-point warnings through the installed context factory."""
     return _QUIET_FN(**how)
+
+
+#: How many threads a sum over the points is shared between, as :func:`threads` says.
+_THREADS = [0]
+#: The points each thread is given at the least, once there are as many for every one.
+SHARE = 1000
+
+
+@contextmanager
+def threads(count: int) -> Iterator[None]:
+    """What is minimised inside sums as ROOT's ``count`` threads would; none is one sum.
+
+    Nothing here runs on a thread: it is the order of the additions that shows, since the last
+    digits of a minimum, and all of those of its EDM, are the rounding of them."""
+    before, _THREADS[0] = _THREADS[0], int(count)
+    try:
+        yield
+    finally:
+        _THREADS[0] = before
+
+
+def _shared(terms: Array) -> float:
+    """``MapReduce``'s sum: of ``setAutomaticChunking``'s pieces, each summed in order, and
+    then of the sums."""
+    size, count = len(terms), _THREADS[0]
+    if count < 1 or not size:
+        return running(0.0, terms)
+    chunks = count if size // count < SHARE else size // SHARE
+    step = (size + chunks - 1) // chunks
+    return running(0.0, [running(0.0, terms[at : at + step]) for at in range(0, size, step)])
 
 
 def running(start: float, values: Any) -> float:
@@ -252,13 +287,11 @@ class Predictor:
         return 1 / (2.0 * step) * (4 * narrow - wide) / 3.0
 
 
-def _capped(terms: Array, n: int) -> float:
-    """The sum in order, each term capped at ``DBL_MAX / n`` - which also catches a NaN."""
+def _capped(terms: Array, n: int, summed: Callable[[Array], float] = _shared) -> float:
+    """The sum, each term capped at ``DBL_MAX / n`` - which also catches a NaN."""
     ceiling = sys.float_info.max / max(n, 1)
     terms = np.where(terms < ceiling, terms, ceiling)
-    if not len(terms):
-        return 0.0
-    return float(np.add.accumulate(terms)[-1])
+    return summed(terms)
 
 
 def _pearson_inverse(data: FitData, f: Array) -> Array:
@@ -384,7 +417,8 @@ def effective_chi2(data: FitData, function: Any) -> Cost:
         e2 = _widened(function, x, ex, ey * ey, params)
         with arithmetic_quiet(divide="ignore", over="ignore", invalid="ignore"):
             terms = np.where(e2 > 0, 1.0 / np.where(e2 > 0, e2, 1.0), 0.0) * residual * residual
-        return _capped(terms, data.size)
+        # ``EvaluateChi2Effective`` is one loop, whatever threads there are
+        return _capped(terms, data.size, partial(running, 0.0))
 
     return cost
 
@@ -418,7 +452,7 @@ def poisson(
             terms = np.where(y != 0, -weights * y * ratio, 0.0)
             if extended:
                 terms = _PRODUCT[0](weights, f - y, terms)
-        return running(0.0, terms)
+        return _shared(terms)
 
     return cost
 

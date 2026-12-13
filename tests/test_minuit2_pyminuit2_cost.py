@@ -23,6 +23,7 @@ from pyminuit.minuit2.cost import (
     unbinned_nll,
     use_fused_arrays,
 )
+from pyminuit.minuit2.cost.binned import threads
 
 
 def _gauss(x: np.ndarray, p: np.ndarray) -> np.ndarray:
@@ -159,3 +160,43 @@ def test_a_trimmed_fit_is_asked_for_with_a_fraction_or_without(option, robust) -
     """Without one, or with one that does not begin with a nought, the fitter chooses."""
     assert parse(option, graph=True).robust == robust
     assert parse(option, graph=False).robust is None
+def _in_order(terms: list[float]) -> float:
+    total = 0.0
+    for term in terms:
+        total += term
+    return total
+
+
+def _terms(size: int) -> tuple[FitData, list[float]]:
+    """Points whose chi-square's terms are ``y**2``, and those terms."""
+    y = np.sqrt(np.arange(1.0, size + 1.0)) / 3.0
+    data = FitData(x=np.arange(size)[:, None], y=y, error=np.ones(size), kind=VALUE_ERROR,
+                   options=DataOptions())  # fmt: skip
+    return data, [float(one) ** 2 for one in y]
+
+
+@pytest.mark.parametrize(("size", "count", "step"), [(30, 4, 8), (3, 4, 1), (4500, 4, 1125),
+                                                     (4500, 2, 1125)])  # fmt: skip
+def test_threads_sum_the_points_in_pieces_and_then_the_pieces(size, count, step) -> None:
+    """``setAutomaticChunking``: a piece for each thread, or for each thousand points when every
+    thread would have more than that."""
+    data, terms = _terms(size)
+    cost = chi2(data, Predictor(lambda x, p: np.zeros(len(x)), data))
+    pieces = [_in_order(terms[at : at + step]) for at in range(0, size, step)]
+    with threads(count):
+        assert cost(np.zeros(1)) == _in_order(pieces)
+    assert cost(np.zeros(1)) == _in_order(terms)
+
+
+def test_no_points_sum_to_nothing_however_many_threads_there_are() -> None:
+    data, _ = _terms(0)
+    with threads(3):
+        assert chi2(data, Predictor(lambda x, p: np.zeros(0), data))(np.zeros(1)) == 0.0
+
+
+def test_a_fit_that_fails_leaves_the_next_one_summed_in_order() -> None:
+    data, terms = _terms(30)
+    with pytest.raises(ZeroDivisionError), threads(4):
+        raise ZeroDivisionError
+    cost = chi2(data, Predictor(lambda x, p: np.zeros(len(x)), data))
+    assert cost(np.zeros(1)) == _in_order(terms)
