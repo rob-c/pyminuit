@@ -741,17 +741,20 @@ class MnMigrad:
         values, value, gradient, again, steps, valid = self._swept(values, value, gradient)
         return values, value, again if valid else edm, steps, valid
 
-    def __call__(self, maxfcn: Any = 0) -> FunctionMinimum:
+    def __call__(
+        self, maxfcn: Any = 0, covariance: list[list[float]] | None = None
+    ) -> FunctionMinimum:
         """Minuit2's own MIGRAD, from the seed to the final Hessian, counted as it counts.
 
         The descent is the port of ``VariableMetricBuilder`` in :mod:`pyminuit.minuit2.migrad` -
         the internal coordinates, the two-point gradient, the line search's parabolas and
         the Davidon update with its dual term - so the call count and the last digits are
         ROOT 6.40's for the same function from the same start. ``maxfcn`` is the caller's
-        call limit, zero asking for Minuit's own default, as ``MnApplication`` reads it.
+        call limit, zero asking for Minuit's own default, as ``MnApplication`` reads it, and
+        ``covariance`` the internal one of the state the descent goes on from, if it has one.
         """
         result = _migrad_of(self._fcn, self._parameters, self._strategy.Strategy(),
-                            self._tolerance, int(maxfcn))  # fmt: skip
+                            self._tolerance, int(maxfcn), covariance)  # fmt: skip
         return _reported(self._fcn, self._parameters, result.state, result.fval, result.edm,
                          result.valid, result.calls, result.iterations,
                          result.above_max_edm)  # fmt: skip

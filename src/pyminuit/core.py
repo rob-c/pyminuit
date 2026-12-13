@@ -294,13 +294,19 @@ class MnMigrad(_Configured):
     """``MnMigrad``: MIGRAD, Minuit2's variable-metric method."""
 
     ENGINE: Any = pyminuit2.MnMigrad
+    #: The internal covariance an earlier minimum left, which seeds the next descent.
+    carried: list[list[float]] | None = None
+
+    def _descend(self, made: Any, maxfcn: int) -> Any:
+        """The engine run, from the covariance carried if there is one."""
+        return made(maxfcn, covariance=self.carried)
 
     def __call__(self, maxfcn: Any = 0, tolerance: Any = 0.1) -> Found:
         """``app(maxfcn, tolerance)``: minimise. The engine caps its own steps, so ``maxfcn``
         only says whether a caller asked for a cap at all, which the call-limit flag reports."""
         made = self.ENGINE(self._fcn, self._parameters(), pyminuit2.MnStrategy(self._strategy),
                            float(tolerance) if tolerance else self._tolerance)  # fmt: skip
-        minimum = made(int(maxfcn))
+        minimum = self._descend(made, int(maxfcn))
         # Minuit2's MIGRAD ends with its own Hessian when the strategy asks for one, so the
         # minimum already carries the covariance and each parameter its error; a second
         # Hessian here would spend the calls a caller's ``NFcn`` counts for the same matrix.
@@ -327,6 +333,10 @@ class MnFumiliMinimize(MnMigrad):
     """``MnFumiliMinimize``: Newton's steps on the Hessian a sum over points all but knows."""
 
     ENGINE = pyminuit2.MnFumiliMinimize
+
+    def _descend(self, made: Any, maxfcn: int) -> Any:
+        """Fumili measures its Hessian anew at every point, the first one too."""
+        return made(maxfcn)
 
 
 class MnSimplex(_Configured):
@@ -611,7 +621,9 @@ def _copied(source: Any) -> Any:
     made = pyminuit2.MnUserParameters()
     entries = source.Params() if hasattr(source, "Params") else list(source)
     for entry in entries:
-        made.Add(entry.name, entry.value, entry.error or 0.1)
+        kept = made.Add(entry.name, entry.value, entry.error or 0.1)
+        if not entry.error and not entry.const:
+            kept.error = 0.0  # no guess: Minuit2 steps such a parameter by its precision
         if entry.LowerLimit() > -math.inf or entry.UpperLimit() < math.inf:
             made.SetLimits(entry.name, entry.LowerLimit(), entry.UpperLimit())
         if entry.fixed:
