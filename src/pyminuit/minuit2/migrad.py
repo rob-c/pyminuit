@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 
 from .builder import line_search
+from .eigen import eigenvalues
 from .fma import fmuladd
 from .printing import warn
 
@@ -569,7 +570,8 @@ def _pos_def(metric: list[list[float]], dcovar: float
 
     A diagonal that has slipped below zero is lifted by what it lacks; the scaled
     matrix's eigenvalues then decide whether more is needed. The answer says whether
-    it had to repair anything, which the covariance flags report.
+    it had to repair anything, which the covariance flags report; a repaired metric is
+    not one to trust, and its ``Dcovar`` is one, ``MinimumError``'s for any status but good.
     """
     work = [list(row) for row in metric]
     if len(work) == 1:
@@ -582,9 +584,10 @@ def _pos_def(metric: list[list[float]], dcovar: float
     low, high = _eigen_ends(scaled)
     if low > max(1e-12, EPS2) * max(abs(high), 1.0):
         return work, dcovar, True
+    added = fmuladd(0.001, max(abs(high), 1.0), -low)
     for i in range(len(work)):
-        work[i][i] *= 1.0 + 0.001 * max(abs(high), 1.0) - low
-    return work, dcovar, False
+        work[i][i] *= 1.0 + added
+    return work, 1.0, False
 
 
 def _single_pos_def(work: list[list[float]], dcovar: float
@@ -596,10 +599,14 @@ def _single_pos_def(work: list[list[float]], dcovar: float
     that is NaN all round ends in a failed inversion, not a covariance of one.
     """
     if work[0][0] < EPS:
-        return [[1.0]], dcovar, False
+        return [[1.0]], 1.0, False
     if work[0][0] >= EPS:
         return work, dcovar, True
-    return [[math.nan]], dcovar, False
+    return [[math.nan]], 1.0, False
+
+
+#: ``precis`` of Minuit2's ``mneigen``: what counts as nothing off the diagonal.
+EIGEN_TOLERANCE = 1e-6
 
 
 def _correlations(work: list[list[float]], dg: float, size: int) -> list[list[float]]:
@@ -610,17 +617,19 @@ def _correlations(work: list[list[float]], dg: float, size: int) -> list[list[fl
     roots of its diagonal, whose eigenvalues decide whether more lifting is needed.
     """
     scaled = [[0.0] * size for _ in range(size)]
+    scale: list[float] = []
     for i in range(size):
         work[i][i] = max(work[i][i] + dg, 0.0) or 1.0
+        scale.append(1.0 / math.sqrt(work[i][i]))
         for j in range(i + 1):
-            scaled[i][j] = scaled[j][i] = work[i][j] / math.sqrt(work[i][i] * work[j][j])
+            scaled[i][j] = scaled[j][i] = work[i][j] * scale[i] * scale[j]
     return scaled
 
 
 def _eigen_ends(matrix: list[list[float]]) -> tuple[float, float]:
-    """The smallest and largest eigenvalue of a symmetric matrix."""
-    values = np.linalg.eigvalsh(np.asarray(matrix, dtype=float))
-    return float(values[0]), float(values[-1])
+    """The smallest and largest eigenvalue of a symmetric matrix, as ``mneigen`` leaves them."""
+    values = eigenvalues(matrix, EIGEN_TOLERANCE)
+    return values[0], values[-1]
 
 
 def _seed(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: bool,
@@ -955,8 +964,8 @@ def _inverted(fcn: _Counted, state: _State, vhmat: list[list[float]], grd: list[
     # A Hessian ``MnPosDef`` had to change is ``MnMadePosDef`` when the strategy forces it
     # positive and ``MnNotPosDef`` when it was inverted as measured.
     forced = bool(table["force"])
-    return _State(list(state.x), state.fval, grd, g2, gst, inverse, 0.0, edm, fcn.calls,
-                  pos_def=kept, made_pos_def=not kept and forced,
+    return _State(list(state.x), state.fval, grd, g2, gst, inverse, 0.0 if kept else 1.0, edm,
+                  fcn.calls, pos_def=kept, made_pos_def=not kept and forced,
                   not_pos_def=not kept and not forced)  # fmt: skip
 
 
@@ -984,7 +993,7 @@ def _failed(fcn: _Counted, state: _State, g2: list[float], n: int, exhausted: bo
             ) -> _State:  # fmt: skip
     """``MnHesseFailed``, or the call limit: the diagonal of ``1/g2`` is the answer."""
     return _State(list(state.x), state.fval, state.grad, g2, state.gstep,
-                  _diagonal_inverse(g2, n), state.dcovar, state.edm, fcn.calls,
+                  _diagonal_inverse(g2, n), 1.0, state.edm, fcn.calls,
                   available=False, pos_def=False, reached_limit=exhausted,
                   hesse_failed=not exhausted)  # fmt: skip
 
@@ -992,7 +1001,7 @@ def _failed(fcn: _Counted, state: _State, g2: list[float], n: int, exhausted: bo
 def _failed_inverse(state: _State, g2: list[float], n: int, calls: int) -> _State:
     """``MnInvertFailed``: the diagonal again, which at least is positive."""
     return _State(list(state.x), state.fval, state.grad, g2, state.gstep,
-                  _diagonal_inverse(g2, n), state.dcovar, state.edm, calls,
+                  _diagonal_inverse(g2, n), 1.0, state.edm, calls,
                   available=False, pos_def=False, invert_failed=True)  # fmt: skip
 
 
