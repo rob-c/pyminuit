@@ -14,6 +14,8 @@ from pyminuit.program import Program
 from pyminuit.program.random import DRAWS
 
 NUMBER = re.compile(r"[-+]?\d+\.?\d*(?:e[-+]\d+)?")
+#: How often the function has been called since the program began, as a status line ends.
+CALLED = re.compile(r"(\d+) TOTAL$")
 PRINTED = (Path(__file__).parent / "data" / "minuit.txt").read_text().splitlines()
 
 
@@ -53,12 +55,18 @@ def _alike(ours: str, root: str) -> bool:
 
     ROOT was run on a Mac. Where the C library's functions are others, the last digits of
     every step move: a derivative that is nothing but rounding is as good as any other such,
-    and one that is something has three digits of it the same.
+    and one that is something has three digits of it the same. A search for a contour's points
+    takes a few steps more or fewer: the last bit of ``exp`` and ``log`` alone moves the calls
+    made after one by as many as six in a hundred, and the points are the same.
     """
     if sys.platform == "darwin":
         return ours.split() == root.split()
     if NUMBER.sub("#", ours).split() != NUMBER.sub("#", root).split():
         return False
+    calls = [float(one) for line in (ours, root) for one in CALLED.findall(line)]
+    if calls and calls[0] != pytest.approx(calls[1], rel=0.07):
+        return False
+    ours, root = CALLED.sub("", ours), CALLED.sub("", root)
     pairs = zip(NUMBER.findall(ours), NUMBER.findall(root), strict=True)
     return all(float(a) == pytest.approx(float(b), rel=5e-3, abs=2e-5) for a, b in pairs)
 
