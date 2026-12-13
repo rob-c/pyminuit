@@ -56,8 +56,25 @@ def _separate_fma(a: float, b: float, c: float) -> float:
     return a * b + c
 
 
+def _quiet(fused: Callable[[float, float, float], float]) -> Callable[[float, float, float], float]:
+    """Python's own ``fma``, answering as C's does where it raises instead: not a number for an
+    infinity times nothing, and an infinity, of the product's sign, for what is too large."""
+
+    def quiet(a: float, b: float, c: float) -> float:
+        try:
+            return fused(a, b, c)
+        except ValueError:
+            return math.nan
+        except OverflowError:
+            return math.copysign(math.inf, a) * math.copysign(1.0, b)
+
+    return quiet
+
+
+#: Python's own ``fma``, which it has from 3.13.
+_own: Callable[[float, float, float], float] | None = getattr(math, "fma", None)
 #: The fused multiply-add: one rounding for ``a * b + c``, wherever it comes from.
-_fused = getattr(math, "fma", None) or _c_fma()
+_fused = _quiet(_own) if _own else _c_fma()
 
 
 def fma(a: float, b: float, c: float) -> float:
