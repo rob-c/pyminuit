@@ -28,7 +28,7 @@ from .minuit1 import TMinuit
 _INF = float("inf")
 
 __all__ = ["Minuit", "MinosError", "TMinuit", "Minuit1", "core", "migrad"]
-__version__ = "2.1.1"
+__version__ = "2.2.0"
 
 #: Minuit 1 itself, under the name this package gives the first generation.
 Minuit1 = TMinuit
