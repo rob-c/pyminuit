@@ -6,8 +6,8 @@ and ``"WL"`` is both ``W`` and ``L`` before the likelihood options turn it
 into a weighted likelihood. This is that function: the same questions in
 the same order, the same words - ``WIDTH``, ``NORMWIDTH``, ``MULTI``,
 ``SERIAL``, ``MULTITHREAD`` - taken out first so their letters do not count,
-and the graph options - ``EX0``, ``ROB`` - read only for a graph. ``ROB``,
-the robust linear fit, is refused by name. ``U`` - the FCN set on
+and the graph options - ``EX0``, ``ROB``, the robust linear fit - read only
+for a graph. ``U`` - the FCN set on
 ``TVirtualFitter`` - does what ROOT does when no FCN was set there, which
 is nothing: that is also how ``"DEBUG"``, which contains a U, still fits.
 """
@@ -35,8 +35,9 @@ class FitOptions:
     pchi2: int = 0
     #: ``WIDTH`` 1, ``NORMWIDTH`` 2: the function scaled by the bin's width.
     bin_volume: int = 0
-    #: ``ROB[=f]``: least trimmed squares, keeping the best `f` of the points - 0 is off.
-    robust: float = 0.0
+    #: ``ROB[=0.f]``: least trimmed squares, keeping the best ``0.f`` of the points - 0 is as
+    #: many as the fitter likes, which is a little over half, and ``None`` is off.
+    robust: float | None = None
 
     #: ``E``: Hesse and Minos errors after the fit.
     errors: bool = False
@@ -111,8 +112,9 @@ def _histogram_letters(opt: str, found: FitOptions) -> str:
 
 
 def _graph_letters(opt: str, found: FitOptions) -> str:
-    """The options only a graph has: ``EX0``, and ``ROB[=fraction]``, the trimmed fit."""
-    trimmed = re.search(r"ROB(?:=([0-9.]+))?", opt, re.IGNORECASE)
+    """The options only a graph has: ``EX0``, and ``ROB[=0.f]``, the trimmed fit - no fraction
+    is read that does not begin with a nought."""
+    trimmed = re.search(r"ROB(?:=(0\.[0-9]*))?", opt, re.IGNORECASE)
     if trimmed is not None:
         found.robust = float(trimmed.group(1)) if trimmed.group(1) else 0.0
         opt = opt[: trimmed.start()] + opt[trimmed.end() :]

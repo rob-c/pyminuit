@@ -149,3 +149,13 @@ def test_a_likelihood_s_products_are_added_by_what_is_installed(squares, extende
         use_fused_arrays(None)
     assert cost(np.array([1.0, 2.0])) == usual
     assert len(added) < 2
+
+
+@pytest.mark.parametrize(
+    ("option", "robust"),
+    [("Q", None), ("Q ROB", 0.0), ("rob=0.75 Q", 0.75), ("QROB=1.0", 0.0), ("ROB=0.", 0.0)],
+)
+def test_a_trimmed_fit_is_asked_for_with_a_fraction_or_without(option, robust) -> None:
+    """Without one, or with one that does not begin with a nought, the fitter chooses."""
+    assert parse(option, graph=True).robust == robust
+    assert parse(option, graph=False).robust is None
