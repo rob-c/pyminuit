@@ -9,14 +9,15 @@ in iminuit's spelling: ``W <where> <text>``. So a warning is printed here, on st
 output, when the level is at least one - ``MnPrint::eWarn`` - and the relay turns each
 line into ROOT's own. The level is ``MnPrint::GlobalLevel``, which the relay raises for
 the length of a fit and puts back afterwards, so a fit nobody is listening to prints
-nothing at all.
+nothing at all. Errors are not gated by the level: they are printed whenever they occur,
+as ``E <where> <text>``, and the relay turns those into ROOT's own error lines too.
 """
 
 from __future__ import annotations
 
 from typing import ClassVar
 
-__all__ = ["MnPrint", "warn"]
+__all__ = ["MnPrint", "error", "warn"]
 
 
 class MnPrint:
@@ -49,3 +50,13 @@ def warn(where: str, *parts: object) -> None:
     if MnPrint.global_level < 1:
         return
     print("W", where, *[_spelled(each) for each in parts])
+
+
+def error(where: str, *parts: object) -> None:
+    """``MnPrint::Error``: one error, printed whatever the global level is.
+
+    ROOT's message system writes errors at every print level - an error is not a
+    diagnostic the caller opted into - so the relay's level does not decide whether
+    this line is printed. The spelling is the same as :func:`warn`'s, with an ``E``.
+    """
+    print("E", where, *[_spelled(each) for each in parts])

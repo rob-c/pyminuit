@@ -235,3 +235,23 @@ def test_machine_accuracy_is_its_own_verdict():
     ]
     assert not limited and not above and stalled
     assert abs(EPS2 * 1e12) > 2.56  # the verdict this branch turns on
+
+
+def test_a_negative_seed_edm_is_an_error_at_every_print_level():
+    """An EDM below zero makes Minuit2 refuse the seed matrix, and it says so as an error.
+
+    ROOT prints this one even at print level -1, so unlike the warnings it must not
+    wait for ``MnPrint.global_level`` to be raised.
+    """
+    parameters = a_toolbox()
+    trafo = _Trafo(parameters)
+    counted = _Counted(lambda values: values[0] ** 2, trafo)
+    seed = a_state([[1.0]], edm=-1.0, fval=0.0)
+    assert MnPrint.global_level == 0
+    held = io.StringIO()
+    with redirect_stdout(held):
+        made = migrad._minimum(counted, trafo, _strategy(1), False, seed, 500, 0.1)
+    assert held.getvalue().splitlines() == [
+        "E VariableMetricBuilder Initial matrix not pos.def.",
+    ]
+    assert not made.valid and made.edm == -1.0

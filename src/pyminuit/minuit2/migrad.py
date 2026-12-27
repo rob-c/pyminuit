@@ -26,7 +26,7 @@ import numpy as np
 from .builder import line_search
 from .eigen import eigenvalues
 from .fma import fmuladd
-from .printing import warn
+from .printing import error, warn
 
 #: ``MnMachinePrecision``: ``4 * DBL_EPSILON``.
 EPS = 4.0 * 2.220446049250313e-16
@@ -1373,6 +1373,7 @@ def _minimum(fcn: _Counted, trafo: _Trafo, table: dict[str, float], analytical: 
     """``VariableMetricBuilder::Minimum``, the outer loop: descend, then - when the
     metric has been changing - a Hessian, and once more if the EDM says so."""
     if seed.edm < 0.0:
+        error("VariableMetricBuilder", "Initial matrix not pos.def.")
         return _Result(seed, False, False, False, fcn.calls, seed.fval, seed.edm, 0)
     edmval = tolerance * 0.002
     states = [seed]
